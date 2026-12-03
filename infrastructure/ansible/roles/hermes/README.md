@@ -7,7 +7,9 @@ Installs [Hermes Agent](https://github.com/NousResearch/hermes-agent) on its own
 - `hermes_env_secrets` (SOPS) merged key by key into `~/.hermes/.env` (mode 0600),
 - nftables owned by root: internet allowed, LAN blocked (except DNS and `hermes_lan_allow`),
   inbound SSH from the LAN only,
-- optional messaging gateway as a system service (`hermes_gateway_enabled`).
+- optional messaging gateway as a per-user service of `hermes` (`hermes_gateway_enabled`): unit
+  written by `hermes gateway install`, limits in the root-owned drop-in
+  `/etc/systemd/user/hermes-gateway.service.d/limits.conf`; the dashboard can restart it.
 
 One-time interactive setup (provider/model, messaging platforms):
 `ssh ansible@<lan>.60` → `sudo -iu hermes` → `hermes setup`, then set `hermes_gateway_enabled: true`
@@ -33,7 +35,7 @@ in `group_vars/hermes_hosts/main.yml` (the test VM keeps it off in `group_vars/h
 | `hermes_gateway_tasks_max` | int | TasksMax of the gateway service |
 | `hermes_gateway_cpu_quota` | str | CPUQuota of the gateway service |
 | `hermes_ipv6_enabled` | bool | Keep IPv6 on the VM (off: link-local would bypass the IPv4 LAN block) |
-| `hermes_gateway_enabled` | bool | Run the messaging gateway as a system service |
+| `hermes_gateway_enabled` | bool | Run the messaging gateway as a per-user service of hermes_user (dashboard can restart it) |
 | `hermes_firewall_enabled` | bool | nftables: block LAN egress, inbound SSH from the LAN only |
 | `hermes_lan_cidr` | str | LAN range the agent must not reach |
 | `hermes_dns_servers` | list | Resolvers allowed on port 53 |

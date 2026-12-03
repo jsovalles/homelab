@@ -4,12 +4,17 @@
     name: nftables
     state: reloaded
 
-- name: Restart hermes gateway
+- name: Reload systemd
   ansible.builtin.systemd_service:
-    name: hermes-gateway
-    state: restarted
     daemon_reload: true
-  when: hermes_gateway_enabled | bool and not (ansible_check_mode and _hermes_gateway_unit is changed)
+
+- name: Restart hermes gateway
+  ansible.builtin.shell:
+    cmd: >-
+      {{ _hermes_user_cmd }} systemctl --user daemon-reload &&
+      {{ _hermes_user_cmd }} systemctl --user restart hermes-gateway
+  changed_when: true
+  when: hermes_gateway_enabled | bool and not ansible_check_mode
 
 - name: Restart hermes dashboard
   ansible.builtin.systemd_service:
