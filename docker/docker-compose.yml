@@ -1,7 +1,7 @@
 services:
 
   traefik:
-    image: traefik:v3.7.19@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
+    image: traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
     container_name: traefik
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -48,7 +48,7 @@ services:
         ipv4_address: 172.30.0.4
 
   adguardhome:
-    image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
+    image: adguard/adguardhome:v1.0.1@sha256:53ab56791bd418ba6675f8a57ff48e4c24333cfe01dd522af9373d33527ce54d
     container_name: adguardhome
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -93,7 +93,7 @@ services:
         ipv4_address: 172.30.0.2
 
   duckdns:
-    image: lscr.io/linuxserver/duckdns:latest@sha256:8be3d2d20da2b4a3ec4d86eb456460ef79d791d6c7ceea865a9d01aa53ce1456
+    image: lscr.io/linuxserver/duckdns:latest@sha256:56366f7563434e224f4f4f5cde85eb2a8417827a6b83e1fd84e7d270134a272c
     container_name: duckdns
     network_mode: host
     environment:
@@ -142,7 +142,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
   bentopdf:
-    image: ghcr.io/alam00000/bentopdf:2.8.11@sha256:b107c37d9f1f27b7edae28d262e526d8e225541a7cc26005b84dbab42c904105
+    image: ghcr.io/alam00000/bentopdf:2.8.12@sha256:beec9d0e0ccb96e59dbff6d26bd7c954c89c880a8c0be5c85004ecc707736516
     container_name: bentopdf
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -177,7 +177,7 @@ services:
       - tinyauth_data:/data
 
   uptime-kuma:
-    image: louislam/uptime-kuma:2.5.11@sha256:7554dba313c84e44fee921ef3b5626ba1c711e412e82815e8c957517026112a9
+    image: louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
     container_name: uptime-kuma
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
