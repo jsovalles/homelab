@@ -293,16 +293,28 @@
   changed_when: "'changed' in _hermes_gateway_start.stdout"
   when: hermes_gateway_enabled | bool and not ansible_check_mode
 
-- name: Stop the gateway (hermes_gateway_enabled = false)
+- name: Stop and disable the gateway (hermes_gateway_enabled = false)
   ansible.builtin.shell:
     cmd: |
-      test -e /var/lib/systemd/linger/{{ hermes_user }} || exit 0
-      {{ _hermes_user_cmd }} systemctl --user disable --now hermes-gateway || true
-      loginctl disable-linger {{ hermes_user }}
-      echo changed
+      wants={{ hermes_home }}/.config/systemd/user
+      # Disable without needing a running user manager: remove the enable links
+      if [ -n "$(find "$wants" -path '*.wants/hermes-gateway.service' -print -delete 2>/dev/null)" ]; then
+        echo changed
+      fi
+      # A login session runs the user manager even without lingering: stop through it when it is up
+      test -S /run/user/{{ _hermes_account.uid }}/bus || exit 0
+      u() { {{ _hermes_user_cmd }} systemctl --user "$@"; }
+      u daemon-reload
+      if u is-active -q hermes-gateway; then u stop hermes-gateway && echo changed; fi
   register: _hermes_gateway_stop
   changed_when: "'changed' in _hermes_gateway_stop.stdout"
   when: not hermes_gateway_enabled | bool and not ansible_check_mode
+
+- name: Gateway disabled – no lingering user manager for {{ hermes_user }}
+  ansible.builtin.command:
+    argv: [loginctl, disable-linger, "{{ hermes_user }}"]
+    removes: "/var/lib/systemd/linger/{{ hermes_user }}"
+  when: not hermes_gateway_enabled | bool
 
 # ---------------------------------------------------------------- MCP servers
 - name: Current MCP settings in config.yaml
