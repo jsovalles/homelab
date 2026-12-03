@@ -1,7 +1,7 @@
 services:
 
   traefik:
-    image: traefik:v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
+    image: traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
     container_name: traefik
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -93,7 +93,7 @@ services:
         ipv4_address: 172.30.0.2
 
   duckdns:
-    image: lscr.io/linuxserver/duckdns:latest@sha256:8be3d2d20da2b4a3ec4d86eb456460ef79d791d6c7ceea865a9d01aa53ce1456
+    image: lscr.io/linuxserver/duckdns:latest@sha256:56366f7563434e224f4f4f5cde85eb2a8417827a6b83e1fd84e7d270134a272c
     container_name: duckdns
     network_mode: host
     environment:
@@ -177,7 +177,7 @@ services:
       - tinyauth_data:/data
 
   uptime-kuma:
-    image: louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a
+    image: louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
     container_name: uptime-kuma
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
