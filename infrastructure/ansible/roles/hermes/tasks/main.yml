@@ -305,7 +305,11 @@
       test -S /run/user/{{ _hermes_account.uid }}/bus || exit 0
       u() { {{ _hermes_user_cmd }} systemctl --user "$@"; }
       u daemon-reload
-      if u is-active -q hermes-gateway; then u stop hermes-gateway && echo changed; fi
+      # Any state but stopped, including `activating (auto-restart)` during Restart=always's delay
+      state=$(u show -p ActiveState --value hermes-gateway)
+      if [ "$state" != inactive ] && [ "$state" != failed ]; then
+        u stop hermes-gateway && echo changed
+      fi
   register: _hermes_gateway_stop
   changed_when: "'changed' in _hermes_gateway_stop.stdout"
   when: not hermes_gateway_enabled | bool and not ansible_check_mode
