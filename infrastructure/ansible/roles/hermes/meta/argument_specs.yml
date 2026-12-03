@@ -56,7 +56,7 @@ argument_specs:
         description: "Keep IPv6 on the VM (off: link-local would bypass the IPv4 LAN block)"
       hermes_gateway_enabled:
         type: bool
-        description: "Run the messaging gateway as a system service"
+        description: "Run the messaging gateway as a per-user service of hermes_user (dashboard can restart it)"
       hermes_firewall_enabled:
         type: bool
         description: "nftables: block LAN egress, inbound SSH from the LAN only"
