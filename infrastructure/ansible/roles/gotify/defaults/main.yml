@@ -1,7 +1,7 @@
 ---
 # Pinned release tag (Renovate bumps it); "latest" follows GitHub's newest release
 # renovate: datasource=github-releases depName=gotify/server
-gotify_version: v3.1.1
+gotify_version: v3.2.0
 gotify_dir: /opt/gotify
 # Release asset per CPU architecture (ansible_architecture -> gotify-linux-<arch>.zip)
 gotify_arch_map: {x86_64: amd64, aarch64: arm64, armv7l: arm-7}
