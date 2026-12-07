@@ -16,18 +16,32 @@
     home: /nonexistent
     groups: []
 
+# Root-owned: the upstream installer makes the agent user the owner, which would let the agent
+# replace its own binary (adopted installs are corrected here)
 - name: Install directory
   ansible.builtin.file:
     path: "{{ beszel_agent_dir }}"
     state: directory
+    owner: root
+    group: root
     mode: "0755"
 
+
 - name: Read the installed version
-  ansible.builtin.command: "{{ beszel_agent_dir }}/beszel-agent -v"
+  # never run the binary as root
+  ansible.builtin.command: runuser -u {{ beszel_agent_user }} -- {{ beszel_agent_dir }}/beszel-agent -v
   register: _beszel_agent_installed
   changed_when: false
   failed_when: false
   check_mode: false
+
+- name: Binary owned by root (adopted installs)
+  ansible.builtin.file:
+    path: "{{ beszel_agent_dir }}/beszel-agent"
+    owner: root
+    group: root
+    mode: "0755"
+  when: _beszel_agent_installed.rc == 0
 
 - name: Install beszel-agent {{ beszel_agent_version }}
   when: _beszel_agent_installed.stdout is not search(' ' ~ (beszel_agent_version | regex_replace('^v', '') | regex_escape) ~ '$')
@@ -48,6 +62,8 @@
         dest: "{{ beszel_agent_dir }}"
         remote_src: true
         include: [beszel-agent]
+        owner: root
+        group: root
         mode: "0755"
       notify: Restart beszel-agent
       # nothing was downloaded in check mode

@@ -94,12 +94,16 @@
       changed_when: false
       when: not ansible_check_mode
 
-- name: Read the cluster membership
+# Every member must be quorate – also one that was configured by an earlier run (a join that never
+# became quorate, corosync stopped). Only an unjoined node in check mode has no status yet.
+- name: Ensure this node is a quorate member
   ansible.builtin.command: pvecm status
   register: _pve_cluster_status
   changed_when: false
   check_mode: false
-  failed_when: false
+  failed_when: >-
+    (_pve_cluster_status.rc != 0 or _pve_cluster_status.stdout is not search('Quorate:\s+Yes'))
+    and not (ansible_check_mode and not _pve_cluster_has_conf)
 
 - name: Cluster membership
   ansible.builtin.debug:
