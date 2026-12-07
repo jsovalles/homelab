@@ -1,0 +1,11 @@
+---
+argument_specs:
+  main:
+    short_description: "Beszel agent as a sandboxed systemd service on bare-metal hosts (the hub connects to it)."
+    options:
+      beszel_agent_version: {type: str, description: "Release tag (same as the hub)"}
+      beszel_agent_dir: {type: path, description: "Install directory"}
+      beszel_agent_user: {type: str, description: "System user the agent runs as"}
+      beszel_agent_port: {type: int, description: "Port the hub connects to"}
+      beszel_agent_key: {type: str, description: "Hub public key (SOPS)", no_log: true}
+      beszel_agent_arch_map: {type: dict, description: "ansible_architecture -> release asset arch"}
