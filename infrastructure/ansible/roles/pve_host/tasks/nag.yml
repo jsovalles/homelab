@@ -35,6 +35,8 @@
   ansible.builtin.command: /usr/local/bin/pve-remove-nag.sh
   when: pve_host_remove_subscription_nag and _pve_host_nag.rc != 0
   changed_when: true
+  # pveproxy keeps serving the unpatched file until it restarts
+  notify: Restart pveproxy
 
 - name: Remove the patch hook when the option is off
   ansible.builtin.file:

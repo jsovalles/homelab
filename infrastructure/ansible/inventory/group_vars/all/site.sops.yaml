@@ -5,6 +5,7 @@ terraform:
     prod:
         node_addresses:
             pve-01: ENC[AES256_GCM,data:PqbvB+9/W0hn8HU=,iv:T7HJIe0mgq8IUyKzE2bbSdNx+bc4lYY6zeeSnvq3s5U=,tag:Itsv2e5v+lJ9IMOYLlp+cg==,type:str]
+            pve-02: ENC[AES256_GCM,data:HJq500+hCPVATuc=,iv:zUdm5LYJnnIA+SNkzizMbWqSjO0cG2KA37jaLqW7vjQ=,tag:CWtxkcoU78qoDkQ/16zYFw==,type:str]
         network:
             prefix_length: 24
             gateway: ENC[AES256_GCM,data:kqLkkFZqVHxN9OE=,iv:6L7EW3QLKNRC15d8EyDcDaxyDvGisx4EOiqqQMnOTW8=,tag:1cjiMH0Gw/2N95WguwYBTw==,type:str]
@@ -26,6 +27,7 @@ terraform:
     test:
         node_addresses:
             pve-01: ENC[AES256_GCM,data:z0zqzPWbfGMQDPs=,iv:gHHpNm295wvzs7CR0UdVlqqZ3IQHbZeHYNuziGs5sI8=,tag:iJej2lFhFZ9bQC/CTJtclQ==,type:str]
+            pve-02: ENC[AES256_GCM,data:Sc9mkvWbZv31TeA=,iv:Je/uywtG0G6B8EC3LDHPq/3j9oL7Irjg5Vw9XFrA0YY=,tag:XlYZ3eVD7mFLPahiRz8XCw==,type:str]
         network:
             prefix_length: 24
             gateway: ENC[AES256_GCM,data:yuCaNQZPooII+oQ=,iv:0Mgp+zhd4UQBGz0B0rQZPTi793niSVhDv8WPskJq08U=,tag:6obMoJqXLdlFUkEEcpD4tw==,type:str]
@@ -55,6 +57,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age18vq5p8k5qg5reufj0sezeg3k4taq4ml28mg7q6lylxpqcs2hjpls605767
     encrypted_regex: ^(homelab_domain|letsencrypt_email|node_addresses|ip|mac|gateway|dns_servers|.*_ip|.*_url|.*_cidrs)$
-    lastmodified: "2026-11-08T17:56:51Z"
-    mac: ENC[AES256_GCM,data:6ADhn1pT/pOcGgsi2YPt5j67eCK4/uZFWUsbLhBMVga8LgO/CAIutgy8fhP0V7k4MHXUCrLGAh9Ah3Z4Ff6lmpMniC2ur0/P687SWvlHWWdeJUIiKr2hDe+vRaIlYCxCP88h3qvw/bJ53XxzdjnnqnmwF9Au+T/JuQFu6k0AnEE=,iv:efLFjXI2hkIcoWipOm/pVOlcdQDNy73i3SEIKgwmktA=,tag:6WK+N20RA9yCR1AfqbflDw==,type:str]
+    lastmodified: "2026-12-07T16:37:17Z"
+    mac: ENC[AES256_GCM,data:hrmv2e9JFZzSMJJghW4gse8gXCfIApu5WGbaDh5CYhOhfSfWWgOXMctTp2wrfY6U5Tl4DTcMVmp0qlO8b59xojOHwO03GkIlBlNUdpY7pIbIEZubyxV22ZAJg8WRiDgpCGQajvIOQ00Pb9ivntZsX5fEl/fWPY+vauhLGzxtu3I=,iv:xqRbd+rQO8Am5TnsKNwdBnFTPgbsnQoAXNplNu+w8O4=,tag:sw2JEuAOjSKjZc6r3x4hDg==,type:str]
     version: 3.10.2

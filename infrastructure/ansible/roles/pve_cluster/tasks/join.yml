@@ -1,0 +1,111 @@
+---
+- name: Join this node
+  when: inventory_hostname != pve_cluster_founder and not _pve_cluster_has_conf
+  block:
+    - name: Ensure the founder has created the cluster
+      ansible.builtin.assert:
+        that: _pve_cluster_founder_ready or ansible_check_mode
+        fail_msg: >-
+          {{ pve_cluster_founder }} has no cluster yet – include it in --limit (it creates the cluster first).
+        quiet: true
+
+    # Proxmox refuses (and a forced join would lose) guests on a joining node
+    - name: Count guests on the joining node
+      ansible.builtin.shell: "set -o pipefail; { qm list; pct list; } | grep -cE '^\\s*[0-9]+' || true"
+      args:
+        executable: /bin/bash
+      register: _pve_cluster_guests
+      changed_when: false
+      check_mode: false
+
+    - name: Ensure the joining node has no guests
+      ansible.builtin.assert:
+        that: _pve_cluster_guests.stdout | int == 0
+        fail_msg: >-
+          {{ inventory_hostname }} has {{ _pve_cluster_guests.stdout }} guest(s): a node joining a
+          cluster must be empty (back them up and remove them first).
+        quiet: true
+
+    # pvecm add --use_ssh connects as root to the founder with this node's key
+    - name: Find the joining node's root key
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/root/.ssh/id_ed25519.pub, /root/.ssh/id_rsa.pub]
+      register: _pve_cluster_key_files
+
+    - name: Ensure the joining node has a root SSH key
+      ansible.builtin.assert:
+        that: _pve_cluster_key_files.results | selectattr('stat.exists') | list | length > 0
+        fail_msg: "{{ inventory_hostname }} has no /root/.ssh/id_ed25519.pub or id_rsa.pub (Proxmox creates id_rsa at install)."
+        quiet: true
+
+    - name: Read the joining node's root key
+      ansible.builtin.slurp:
+        src: "{{ (_pve_cluster_key_files.results | selectattr('stat.exists') | first).item }}"
+      register: _pve_cluster_join_key
+
+    # /etc/pve (pmxcfs) refuses the temp file + rename that Ansible's file modules use: append.
+    # The key stays after the join: cluster-wide root SSH between nodes is how Proxmox migrates.
+    - name: Authorise the joining node on the founder
+      ansible.builtin.shell:
+        cmd: |
+          f=/etc/pve/priv/authorized_keys
+          grep -qxF "$KEY" "$f" && exit 0
+          printf '%s\n' "$KEY" >> "$f" && echo added
+      environment:
+        KEY: "{{ _pve_cluster_join_key.content | b64decode | trim }}"
+      register: _pve_cluster_authorised
+      changed_when: "'added' in _pve_cluster_authorised.stdout"
+      delegate_to: "{{ pve_cluster_founder }}"
+
+    # Read through Ansible, not a blind keyscan
+    - name: Read the founder's host key
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      register: _pve_cluster_founder_hostkey
+      delegate_to: "{{ pve_cluster_founder }}"
+
+    - name: Trust the founder's host key
+      ansible.builtin.known_hosts:
+        name: "{{ hostvars[pve_cluster_founder]['ansible_host'] }}"
+        key: >-
+          {{ hostvars[pve_cluster_founder]['ansible_host'] }}
+          {{ (_pve_cluster_founder_hostkey.content | b64decode).split()[:2] | join(' ') }}
+
+    # The command module skips itself in check mode: report what a real run would do
+    - name: Report the join (check mode only)
+      ansible.builtin.debug:
+        msg: "would run: pvecm add {{ hostvars[pve_cluster_founder]['ansible_host'] }} --link0 {{ pve_cluster_link0 }} --votes {{ pve_cluster_votes }}"
+      when: ansible_check_mode
+      changed_when: true
+
+    - name: Join cluster {{ pve_cluster_name }}
+      ansible.builtin.command: >-
+        pvecm add {{ hostvars[pve_cluster_founder]['ansible_host'] }} --use_ssh 1
+        --link0 {{ pve_cluster_link0 }} --votes {{ pve_cluster_votes }}
+      changed_when: true
+
+    - name: Wait for the joined node to be quorate
+      ansible.builtin.command: pvecm status
+      register: _pve_cluster_join_status
+      until: _pve_cluster_join_status.stdout is search('Quorate:\s+Yes')
+      retries: 30
+      delay: 5
+      changed_when: false
+      when: not ansible_check_mode
+
+# Every member must be quorate – also one that was configured by an earlier run (a join that never
+# became quorate, corosync stopped). Only an unjoined node in check mode has no status yet.
+- name: Ensure this node is a quorate member
+  ansible.builtin.command: pvecm status
+  register: _pve_cluster_status
+  changed_when: false
+  check_mode: false
+  failed_when: >-
+    (_pve_cluster_status.rc != 0 or _pve_cluster_status.stdout is not search('Quorate:\s+Yes'))
+    and not (ansible_check_mode and not _pve_cluster_has_conf)
+
+- name: Cluster membership
+  ansible.builtin.debug:
+    msg: "{{ _pve_cluster_status.stdout_lines | select('search', 'Quorate|Expected votes|Total votes|Nodes:') | list }}"
+  when: _pve_cluster_status.rc == 0

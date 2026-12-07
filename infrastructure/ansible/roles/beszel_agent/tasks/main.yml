@@ -1,0 +1,148 @@
+---
+# The release asset depends on the CPU (facts are skipped when only this role's tag runs)
+- name: Gather the CPU architecture
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: ansible_facts.architecture is not defined
+
+# No `disk` group: it would allow raw read/write on every block device, and S.M.A.R.T. on NVMe
+# needs root anyway. Disk I/O statistics come from /proc and need no extra rights.
+- name: Agent user
+  ansible.builtin.user:
+    name: "{{ beszel_agent_user }}"
+    system: true
+    shell: /bin/false
+    create_home: false
+    home: /nonexistent
+    groups: []
+
+# Root-owned: the upstream installer makes the agent user the owner, which would let the agent
+# replace its own binary (adopted installs are corrected here)
+- name: Install directory
+  ansible.builtin.file:
+    path: "{{ beszel_agent_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+
+- name: Read the installed version
+  # never run the binary as root
+  ansible.builtin.command: runuser -u {{ beszel_agent_user }} -- {{ beszel_agent_dir }}/beszel-agent -v
+  register: _beszel_agent_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Binary owned by root (adopted installs)
+  ansible.builtin.file:
+    path: "{{ beszel_agent_dir }}/beszel-agent"
+    owner: root
+    group: root
+    mode: "0755"
+  when: _beszel_agent_installed.rc == 0
+
+- name: Install beszel-agent {{ beszel_agent_version }}
+  when: _beszel_agent_installed.stdout is not search(' ' ~ (beszel_agent_version | regex_replace('^v', '') | regex_escape) ~ '$')
+  vars:
+    _base: "https://github.com/henrygd/beszel/releases/download/{{ beszel_agent_version }}"
+    _asset: "beszel-agent_linux_{{ beszel_agent_arch_map[ansible_facts.architecture] }}.tar.gz"
+  block:
+    - name: Download (checksum from the release's checksums file)
+      ansible.builtin.get_url:
+        url: "{{ _base }}/{{ _asset }}"
+        dest: "{{ beszel_agent_dir }}/{{ _asset }}"
+        checksum: "sha256:{{ _base }}/beszel_{{ beszel_agent_version | regex_replace('^v', '') }}_checksums.txt"
+        mode: "0644"
+
+    - name: Unpack the binary
+      ansible.builtin.unarchive:
+        src: "{{ beszel_agent_dir }}/{{ _asset }}"
+        dest: "{{ beszel_agent_dir }}"
+        remote_src: true
+        include: [beszel-agent]
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Restart beszel-agent
+      # nothing was downloaded in check mode
+      when: not ansible_check_mode
+
+    - name: Remove the download
+      ansible.builtin.file:
+        path: "{{ beszel_agent_dir }}/{{ _asset }}"
+        state: absent
+      # nothing was downloaded in check mode
+      when: not ansible_check_mode
+
+# Updates come from the pinned version (Renovate), not the agent's own updater
+- name: Find the self-update timer of a manual install
+  ansible.builtin.stat:
+    path: /etc/systemd/system/beszel-agent-update.timer
+  register: _beszel_agent_update_timer
+
+- name: Stop the self-update timer
+  ansible.builtin.systemd_service:
+    name: beszel-agent-update.timer
+    enabled: false
+    state: stopped
+  when: _beszel_agent_update_timer.stat.exists
+
+- name: Remove the self-update units
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}"
+    state: absent
+  loop: [beszel-agent-update.timer, beszel-agent-update.service]
+  notify: Restart beszel-agent
+
+- name: Systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/beszel-agent.service
+    mode: "0644"
+    content: |
+      # Managed by Ansible (role beszel_agent)
+      [Unit]
+      Description=Beszel Agent Service
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      Environment="PORT={{ beszel_agent_port }}"
+      Environment="KEY={{ beszel_agent_key }}"
+      ExecStart={{ beszel_agent_dir }}/beszel-agent
+      User={{ beszel_agent_user }}
+      SupplementaryGroups=systemd-journal
+      Restart=on-failure
+      RestartSec=5
+      StateDirectory=beszel-agent
+      KeyringMode=private
+      LockPersonality=yes
+      ProtectClock=yes
+      ProtectHome=read-only
+      ProtectHostname=yes
+      ProtectKernelLogs=yes
+      ProtectSystem=strict
+      RemoveIPC=yes
+      RestrictSUIDSGID=true
+      NoNewPrivileges=yes
+      PrivateTmp=yes
+      CapabilityBoundingSet=
+      RestrictNamespaces=yes
+      SystemCallFilter=@system-service
+
+      [Install]
+      WantedBy=multi-user.target
+  # a manual install's unit may hold its registration token: never print the diff
+  diff: false
+  register: _beszel_agent_unit
+  notify: Restart beszel-agent
+
+- name: Agent service
+  ansible.builtin.systemd_service:
+    name: beszel-agent
+    enabled: true
+    state: started
+    daemon_reload: true
+  # in check mode a new unit file is not written, so it cannot be started either
+  when: not (ansible_check_mode and _beszel_agent_unit is changed and _beszel_agent_installed.rc != 0)

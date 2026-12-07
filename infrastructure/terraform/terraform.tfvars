@@ -6,6 +6,10 @@ nodes = {
   "pve-01" = {
     vm_datastore = "local-zfs" # ZFS (rpool/data): supports replication/HA
   }
+  # NAS (Ugreen DXP4800 Pro): storage services (Samba, PBS, Jellyfin) + non-critical guests
+  "pve-02" = {
+    vm_datastore = "local-zfs"
+  }
 }
 
 # ----------------------------------------------------------------- images

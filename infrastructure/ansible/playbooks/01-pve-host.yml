@@ -54,3 +54,5 @@
   roles:
     - role: base
     - role: pve_host
+    - role: beszel_agent
+      tags: [beszel_agent]

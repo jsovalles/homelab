@@ -36,6 +36,11 @@
       automerge: false,
     },
     {
+      description: "Beszel hub (docker) and agent (Proxmox hosts) must stay on the same version: one PR",
+      matchPackageNames: ["henrygd/beszel", "henrygd/beszel-agent"],
+      groupName: "beszel",
+    },
+    {
       description: "OpenTofu is pinned in bootstrap.sh and CI (found by two managers): one PR",
       matchPackageNames: ["opentofu", "opentofu/opentofu"],
       groupName: "opentofu",

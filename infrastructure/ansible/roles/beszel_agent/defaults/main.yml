@@ -1,0 +1,12 @@
+---
+# Beszel agent on the Proxmox hosts (host metrics + alerts). Same version as the hub
+# (henrygd/beszel in docker-compose.yml); Renovate bumps both.
+# renovate: datasource=github-releases depName=henrygd/beszel
+beszel_agent_version: v0.21.2
+beszel_agent_dir: /opt/beszel-agent
+beszel_agent_user: beszel
+beszel_agent_port: 45876
+# Hub public key (Beszel UI -> Add system); the hub connects to the agent on beszel_agent_port
+beszel_agent_key: "{{ homelab_secrets.beszel.agent_key }}"
+# Release asset per CPU architecture
+beszel_agent_arch_map: {x86_64: amd64, aarch64: arm64}
