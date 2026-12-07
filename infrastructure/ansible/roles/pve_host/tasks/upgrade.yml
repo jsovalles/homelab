@@ -5,5 +5,5 @@
   ansible.builtin.apt:
     upgrade: full
     update_cache: true
-  when: pve_host_full_upgrade
+  when: pve_host_full_upgrade | bool
   register: _pve_host_full_upgrade
