@@ -1,0 +1,32 @@
+---
+# Phase 1b – Proxmox cluster: create it on the founder (API node), then join every other node one
+# at a time (each is quorate before the next joins). A joining node must be empty. Afterwards the
+# HA services follow the membership (pve_host ha.yml).
+- name: Proxmox cluster – create
+  hosts: proxmox
+  gather_facts: false
+  tags: [pve_cluster]
+  pre_tasks:
+    - name: Run preflight checks
+      ansible.builtin.import_role:
+        name: preflight
+      tags: [always]
+  roles:
+    - role: pve_cluster
+      vars:
+        pve_cluster_step: create
+
+- name: Proxmox cluster – join
+  hosts: proxmox
+  gather_facts: false
+  serial: 1
+  tags: [pve_cluster]
+  roles:
+    - role: pve_cluster
+      vars:
+        pve_cluster_step: join
+  post_tasks:
+    - name: HA services follow the cluster membership
+      ansible.builtin.include_role:
+        name: pve_host
+        tasks_from: ha.yml

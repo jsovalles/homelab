@@ -1,0 +1,12 @@
+---
+# Proxmox cluster: created on the founder, every other node in `proxmox` joins it.
+# The name is permanent (changing it means recreating the cluster).
+pve_cluster_name: homelab
+# Node that creates the cluster (keeps running its guests while doing so)
+pve_cluster_founder: "{{ pve_api_node | default('') }}"
+# Corosync address of this node (link0)
+pve_cluster_link0: "{{ ansible_host }}"
+# Votes of this node; per node in host_vars (pve-01 has 2 until the QDevice exists)
+pve_cluster_votes: 1
+# create | join – set by 06-pve-cluster.yml (two plays)
+pve_cluster_step: create

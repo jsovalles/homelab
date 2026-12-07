@@ -37,6 +37,9 @@ site-config: ## Edit site data (domain, IPs, MACs) – infrastructure/ansible/in
 pve-host: ## Phase 1 – Proxmox host (repos, storage, terraform API token → SOPS)
 	$(ANSIBLE) playbooks/01-pve-host.yml
 
+pve-cluster: ## Phase 1b – create the Proxmox cluster on the API node and join the other (empty) nodes
+	$(ANSIBLE) playbooks/06-pve-cluster.yml
+
 pve-upgrade: ## Phase 1 + apt full-upgrade of the Proxmox host (reboot afterwards if told so)
 	$(ANSIBLE) playbooks/01-pve-host.yml -e pve_host_full_upgrade=true
 
@@ -127,4 +130,4 @@ hooks: ## Install the git pre-commit hook + decrypted diffs for SOPS files
 	PATH=$(VENV):$$PATH pre-commit install
 	git config diff.sopsdiffer.textconv "sops -d"
 
-.PHONY: help bootstrap secrets age-add-recipient site-config pve-host pve-upgrade docker-update config-push tf-init tf-plan tf-apply tf-test tf-destroy tf-output inventory haos lxc-apps hermes hermes-update docker-host drift pull-config site check rebuild test test-full ansible-run lint lock role-docs hooks
+.PHONY: help bootstrap secrets age-add-recipient site-config pve-host pve-cluster pve-upgrade docker-update config-push tf-init tf-plan tf-apply tf-test tf-destroy tf-output inventory haos lxc-apps hermes hermes-update docker-host drift pull-config site check rebuild test test-full ansible-run lint lock role-docs hooks

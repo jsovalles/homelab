@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: pve_cluster
+  author: homelab
+  description: "Creates the Proxmox cluster on the founder node and joins the other nodes (empty nodes only)."
+  license: MIT
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions: [all]
+dependencies: []

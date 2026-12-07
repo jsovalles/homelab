@@ -62,12 +62,13 @@ Done ahead of node 2 (multi-node audit):
 - [x] Per-node host settings in `inventory/host_vars/<node>.yml` (ZFS ARC, bridge NIC)
 
 Work:
+- [x] pve-02 (NAS, Ugreen DXP4800 Pro, `.6`) installed with ZFS, `make pve-host`
+- [x] Ansible role `pve_cluster` (`make pve-cluster`): cluster `homelab` created on pve-01,
+      pve-02 joined; pve-01 has 2 votes until the QDevice exists
 - [ ] Add node to `nodes` in `terraform.tfvars` with `vm_datastore = "local-zfs"` (the default is
       `local-lvm`; replication/HA need the same ZFS storage on every node) + `host_vars/<node>.yml`
-- [ ] Ansible role `pve_cluster`: `pvecm create` on the first node / `pvecm add` on the rest,
-      idempotent (check `pvecm status` first) – pattern from the `ansible-proxmox` skill
-- [ ] QDevice on a Raspberry Pi while the vote count is even (`.10`) – with two nodes, either
-      one going down leaves the other without quorum
+- [ ] QDevice on a Raspberry Pi 3B+ (`.10`), then pve-01 back to 1 vote (today pve-01 alone
+      stays quorate, pve-02 alone does not)
 - [ ] Before HA rules: decide who owns guest placement. A failover changes `node_name`, which
       OpenTofu would migrate back or replace (ignore it for HA guests, or `migrate = true`); the
       inventory's `proxmox_node` (haos_check, `pct exec`) goes stale the same way

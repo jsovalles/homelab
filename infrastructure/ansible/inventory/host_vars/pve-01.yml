@@ -3,3 +3,6 @@
 # 16 GB RAM, nearly fully used by guests: keep the ZFS read cache small
 pve_host_zfs_arc_max_mib: 1024
 pve_host_bridge_port: enp1s0
+# Quorum votes (set when the cluster is created): 2 while the cluster has two nodes and no QDevice,
+# so pve-01 (HAOS, Docker VM) stays quorate when pve-02 is down; back to 1 with the QDevice
+pve_cluster_votes: 2

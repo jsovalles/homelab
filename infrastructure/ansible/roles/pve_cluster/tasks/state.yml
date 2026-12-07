@@ -1,0 +1,54 @@
+---
+# Membership is checked against the founder's member list, not only the local corosync.conf: a
+# failed join, a removed node or another cluster with the same name would otherwise look joined.
+- name: Read this node's corosync.conf
+  ansible.builtin.slurp:
+    src: /etc/pve/corosync.conf
+  register: _pve_cluster_local
+  failed_when: false
+
+- name: Read the founder's corosync.conf
+  ansible.builtin.slurp:
+    src: /etc/pve/corosync.conf
+  register: _pve_cluster_founder_conf
+  failed_when: false
+  delegate_to: "{{ pve_cluster_founder }}"
+  run_once: true
+
+- name: Derive the cluster state
+  ansible.builtin.set_fact:
+    _pve_cluster_founder_ready: "{{ _pve_cluster_founder_conf.content is defined }}"
+    _pve_cluster_has_conf: "{{ _pve_cluster_local.content is defined }}"
+    _pve_cluster_members: >-
+      {{ (_pve_cluster_founder_conf.content | default('') | b64decode)
+         | regex_findall('(?m)^\s*name:\s*(\S+)\s*$') }}
+    _pve_cluster_votes_now: >-
+      {{ (_pve_cluster_founder_conf.content | default('') | b64decode)
+         | regex_search('name:\s*' ~ inventory_hostname ~ '\s*\n\s*nodeid:\s*\d+\s*\n\s*quorum_votes:\s*(\d+)', '\1')
+         | default([''], true) | first }}
+
+- name: Ensure a configured node really belongs to this cluster
+  ansible.builtin.assert:
+    that:
+      - _pve_cluster_founder_ready
+      - inventory_hostname in _pve_cluster_members
+      - (_pve_cluster_local.content | b64decode) is search('cluster_name:\s*' ~ pve_cluster_name ~ '\s*\n')
+    fail_msg: >-
+      {{ inventory_hostname }} has a corosync.conf but is not a member of cluster '{{ pve_cluster_name }}'
+      on {{ pve_cluster_founder }} (members: {{ _pve_cluster_members | join(', ') or 'none' }}) –
+      a failed join, a removed node or another cluster. Clean it up by hand (`pvecm` docs, "Separate a
+      node without reinstalling") before re-running.
+    quiet: true
+  when: _pve_cluster_has_conf
+
+- name: Configured votes differ from the cluster's
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} has {{ _pve_cluster_votes_now }} vote(s), pve_cluster_votes says
+      {{ pve_cluster_votes }}. Votes are only set when a node creates or joins; change them in
+      /etc/pve/corosync.conf (quorum_votes + config_version) – see the role README.
+  when:
+    - _pve_cluster_has_conf
+    - _pve_cluster_votes_now | length > 0
+    - _pve_cluster_votes_now | int != pve_cluster_votes | int
+  changed_when: true

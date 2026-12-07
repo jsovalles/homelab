@@ -1,0 +1,15 @@
+---
+# Two steps, run as two plays by 06-pve-cluster.yml: `create` on all nodes at once (only the
+# founder acts), then `join` with serial: 1 so each node is quorate before the next one joins.
+- name: Ensure the founder is a managed Proxmox node
+  ansible.builtin.assert:
+    that: pve_cluster_founder in groups['proxmox']
+    fail_msg: "pve_cluster_founder ({{ pve_cluster_founder }}) is not in the proxmox group – run `make inventory`."
+    quiet: true
+  run_once: true
+
+- name: Cluster state of this node and the founder
+  ansible.builtin.include_tasks: state.yml
+
+- name: Step {{ pve_cluster_step }}
+  ansible.builtin.include_tasks: "{{ pve_cluster_step }}.yml"

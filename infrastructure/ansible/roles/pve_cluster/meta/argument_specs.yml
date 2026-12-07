@@ -1,0 +1,10 @@
+---
+argument_specs:
+  main:
+    short_description: "Creates the Proxmox cluster on the founder node and joins the other nodes (empty nodes only)."
+    options:
+      pve_cluster_name: {type: str, description: "Cluster name (permanent)"}
+      pve_cluster_founder: {type: str, description: "Node that creates the cluster (default: the API node)"}
+      pve_cluster_link0: {type: str, description: "Corosync link0 address of this node"}
+      pve_cluster_votes: {type: int, description: "Quorum votes of this node (set when it creates or joins)"}
+      pve_cluster_step: {type: str, choices: [create, join], description: "Step run by this play (06-pve-cluster.yml)"}
