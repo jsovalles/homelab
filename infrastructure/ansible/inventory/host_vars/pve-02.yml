@@ -1,5 +1,6 @@
 ---
-# NAS (Ugreen DXP4800 Pro, Core i3, 8 GB now -> 16 GB). Its ZFS cache also serves the HDD pool
-# (tank: Samba, PBS, Jellyfin); raise to ~3072 once the second RAM stick is in.
-pve_host_zfs_arc_max_mib: 1024
-pve_host_bridge_port: nic1
+# NAS (Ugreen DXP4800 Pro, Core i3, 16 GB). Its ZFS cache also serves the HDD pool
+# (tank: Samba, PBS, Jellyfin): 3 GB, the rest is for guests
+pve_host_zfs_arc_max_mib: 3072
+pve_host_bridge_port: nic1 # 10 GbE (nic0 = 2.5 GbE, unused)
+pve_host_wol_interface: nic1
