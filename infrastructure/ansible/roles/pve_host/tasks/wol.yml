@@ -1,0 +1,57 @@
+---
+# Wake-on-LAN: the NIC listens for magic packets after every boot (a oneshot unit – PVE 9's
+# interface-pinning .link files already match the NIC, and only the first .link file applies),
+# and the node's MAC is registered in Proxmox (UI button, `pvenode wakeonlan <node>` from the
+# other node). The BIOS must allow it too ("Wake on LAN" / "Power on by PCI-E").
+# Facts are skipped when only this tag runs (make pve-host ARGS='--tags pve_wol')
+- name: Gather the network facts
+  ansible.builtin.setup:
+    gather_subset: [network]
+  when: ansible_facts.interfaces is not defined
+
+- name: Wake-on-LAN interface exists
+  ansible.builtin.assert:
+    that: pve_host_wol_interface in ansible_facts.interfaces
+    fail_msg: "pve_host_wol_interface '{{ pve_host_wol_interface }}' does not exist on {{ inventory_hostname }}."
+    quiet: true
+
+- name: Enable Wake-on-LAN at every boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/wake-on-lan.service
+    mode: "0644"
+    content: |
+      # Managed by Ansible (role pve_host)
+      [Unit]
+      Description=Wake-on-LAN (magic packet) on {{ pve_host_wol_interface }}
+      After=network-pre.target
+      Before=network.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/ethtool -s {{ pve_host_wol_interface }} wol g
+
+      [Install]
+      WantedBy=multi-user.target
+  register: _pve_host_wol_unit
+
+- name: Wake-on-LAN service
+  ansible.builtin.systemd_service:
+    name: wake-on-lan
+    enabled: true
+    state: "{{ 'restarted' if _pve_host_wol_unit is changed else 'started' }}"
+    daemon_reload: true
+  when: not (ansible_check_mode and _pve_host_wol_unit is changed)
+
+- name: Read the node's Wake-on-LAN MAC in Proxmox
+  ansible.builtin.command: pvenode config get --property wakeonlan
+  register: _pve_host_wol_node
+  changed_when: false
+  check_mode: false
+
+- name: Register the MAC in Proxmox (UI button, pvenode wakeonlan)
+  ansible.builtin.command: >-
+    pvenode config set --wakeonlan {{ ansible_facts[pve_host_wol_interface].macaddress }}
+  when: >-
+    _pve_host_wol_node.stdout is not search(ansible_facts[pve_host_wol_interface].macaddress, ignorecase=True)
+  changed_when: true
