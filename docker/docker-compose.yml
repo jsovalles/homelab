@@ -1,7 +1,7 @@
 services:
 
   traefik:
-    image: traefik:v3.8.3@sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7
+    image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
     container_name: traefik
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -48,7 +48,7 @@ services:
         ipv4_address: 172.30.0.4
 
   adguardhome:
-    image: adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152
+    image: adguard/adguardhome:v1.0.3@sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5
     container_name: adguardhome
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -93,7 +93,7 @@ services:
         ipv4_address: 172.30.0.2
 
   duckdns:
-    image: lscr.io/linuxserver/duckdns:latest@sha256:54b234dad43038a0c8192c3e4c295e0d2eab2dde7a4f247fadf5417bcde259ec
+    image: lscr.io/linuxserver/duckdns:latest@sha256:9d0559727f19721dbb851ff69a7566bf9f61202ba961d2dc5a52833730bef786
     container_name: duckdns
     network_mode: host
     environment:
