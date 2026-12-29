@@ -26,8 +26,24 @@ jobs:
           # renovate: datasource=github-releases depName=opentofu/opentofu
           tofu_version: v1.13.11
       - run: pip install --require-hashes -r infrastructure/ansible/requirements.lock
-      - run: ansible-galaxy collection install -r requirements.yml -p .cache/collections
+      # Galaxy has outages (HTTP 503): retry, then install the same pinned versions from the
+      # collections' GitHub tags
+      - name: Install Ansible collections
         working-directory: infrastructure/ansible
+        run: |
+          for i in 1 2 3; do
+            ansible-galaxy collection install -r requirements.yml -p .cache/collections && exit 0
+            sleep $((i * 20))
+          done
+          echo "::warning::Ansible Galaxy unavailable – installing the collections from GitHub"
+          python3 - <<'PY' > /tmp/requirements-git.yml
+          import yaml
+          reqs = yaml.safe_load(open("requirements.yml"))["collections"]
+          print(yaml.safe_dump({"collections": [
+              {"name": f"https://github.com/ansible-collections/{c['name']}.git", "type": "git", "version": c["version"]}
+              for c in reqs]}))
+          PY
+          ansible-galaxy collection install -r /tmp/requirements-git.yml -p .cache/collections
       # CI has no age key: the ansible-lint hook loads group_vars without the SOPS plugin
       - run: pre-commit run --all-files --show-diff-on-failure
 
