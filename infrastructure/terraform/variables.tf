@@ -219,7 +219,16 @@ variable "lxcs" {
     description   = optional(string, "")
     startup_order = optional(number, 3)
     keyctl        = optional(bool, false) # community-script containers have it on
-    ansible       = optional(object({ groups = list(string), vars = optional(any, {}) }), { groups = [] })
+    backup        = optional(bool, true)  # false: left out of the backup job (e.g. PBS itself)
+    # ZFS datasets bind-mounted into the container (root-only: Ansible role lxc_mounts adds them)
+    mounts = optional(list(object({
+      dataset   = string
+      path      = string
+      uid       = number
+      gid       = number
+      read_only = optional(bool, false)
+    })), [])
+    ansible = optional(object({ groups = list(string), vars = optional(any, {}) }), { groups = [] })
   }))
   default = {}
 
@@ -252,11 +261,14 @@ variable "adopt_existing_guests" {
 variable "backup_job" {
   description = "vzdump schedule for this environment's guests (storage: use the NAS/PBS once it exists – `local` is the same disk)"
   type = object({
-    id        = optional(string, "homelab-daily")
-    enabled   = optional(bool, true)
-    storage   = string
-    schedule  = string
-    keep_last = number
+    id           = optional(string, "homelab-daily")
+    enabled      = optional(bool, true)
+    storage      = string
+    schedule     = string
+    keep_last    = optional(number)
+    keep_daily   = optional(number)
+    keep_weekly  = optional(number)
+    keep_monthly = optional(number)
   })
   default = null
 }

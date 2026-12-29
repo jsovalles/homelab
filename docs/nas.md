@@ -1,0 +1,73 @@
+# NAS – pve-02 (Ugreen DXP4800 Pro)
+
+Proxmox node in cluster `homelab` (`.6`), for storage services (PBS, Samba, Jellyfin) and
+non-critical guests. Critical guests (HAOS, Docker VM) stay on pve-01.
+
+## Hardware
+
+| Part | Use |
+|---|---|
+| Intel Core i3 + iGPU (`/dev/dri/renderD128`) | Jellyfin hardware transcoding (Quick Sync) |
+| 16 GB DDR5 | ZFS cache 3 GB (`host_vars/pve-02.yml`), the rest for guests |
+| NVMe WD Red SN700 500 GB | Proxmox (ZFS `rpool`, `local-zfs`) |
+| NVMe AirDisk 128 GB | UGOS (stock OS) – left untouched; can return the NAS to stock |
+| SATA bays | Data pool `tank` |
+| `nic1` (10 GbE, Aquantia) | Connected – `vmbr0`, Wake-on-LAN (runs at 1 Gb/s: switch) |
+| `nic0` (2.5 GbE, Intel) | Unused |
+
+BIOS: hardware watchdog **off** (it reboots the NAS when UGOS does not check in), Wake-on-LAN on,
+boot entry **"UEFI OS"** (the Proxmox disk) first. NVMe device names swap between boots – always
+use `/dev/disk/by-id`.
+
+## Pool `tank`
+
+Created by hand (destroying disks stays a manual step):
+
+```sh
+zpool create -o ashift=12 -o autoexpand=on \
+  -O compression=lz4 -O atime=off -O xattr=sa -O acltype=posixacl -O dnodesize=auto \
+  -O mountpoint=/tank tank /dev/disk/by-id/<disk>
+```
+
+Today: one 2 TB test disk (`ata-ST2000DM008-2FR102_ZFL07GTB`) – **no redundancy**, test data only.
+
+### Moving to the two WD Red Plus 4 TB (mirror)
+
+1. Put both disks in; find their IDs: `ls -l /dev/disk/by-id/ | grep -v part`
+2. Replace the test disk with the first Red (data and the pool name are kept):
+   `zpool replace tank ata-ST2000DM008-2FR102_ZFL07GTB /dev/disk/by-id/<red1>`
+3. Wait until `zpool status tank` shows the resilver finished.
+4. Make it a mirror: `zpool attach tank /dev/disk/by-id/<red1> /dev/disk/by-id/<red2>`
+5. After the second resilver the pool is a 4 TB mirror (`autoexpand=on`); remove the test disk.
+
+A mirror protects against a failed disk, not against deletion or ransomware: back up what
+matters (PBS for guests; shares need their own copy).
+
+## Datasets and services
+
+Each service gets its own dataset under `tank`, bind-mounted into its LXC by Ansible
+(`terraform.tfvars` → `mounts`, role `lxc_mounts`): OpenTofu creates the container, but only
+`root@pam` may add bind mounts. `make test` uses `tank/test-*` datasets and removes them afterwards.
+
+| Dataset | Container | Path inside |
+|---|---|---|
+| `tank/pbs` | `pbs` (105, `.61`) | `/mnt/datastore/main` (owned by PBS's `backup` user) |
+
+## Proxmox Backup Server – rollout
+
+1. `make tf-apply` – creates the `pbs` container on pve-02 (the backup job still writes to `local`).
+2. `make lxc-apps` – bind mount, PBS, datastore, garbage collection + weekly verify, token
+   (`pbs_token_secret`) and client-side encryption key (`pbs_encryption_key`) into SOPS, and the
+   cluster storage `pbs`. Commit the updated `secrets.sops.yaml`.
+3. `terraform.tfvars`: `backup_job.storage = "pbs"` → `make tf-apply` – the nightly backup of
+   every production guest (not PBS itself) goes to the NAS, encrypted; keep 7 daily, 4 weekly,
+   6 monthly.
+4. Check the next morning: PBS UI (`https://pbs.<domain>`, login `root@pam` with the container's
+   password from `make tf-output ARGS='-json guest_passwords'`) → Datastore `main` → Content.
+
+**The encryption key is the backup's lifeline**: without `pbs_encryption_key` no backup can be
+restored – not even by PBS. It lives only in SOPS (readable with the age key) and in pve-01's
+`/etc/pve/priv/storage/pbs.enc`. Keep an **offline copy**: print it or store it next to the age-key
+backup (`sops -d --extract '["pbs_encryption_key"]' infrastructure/ansible/inventory/group_vars/all/secrets.sops.yaml`).
+While `tank` is a single test disk the backups have no redundancy. The controller needs
+`proxmox-backup-client` (part of Proxmox VE) to create the key.

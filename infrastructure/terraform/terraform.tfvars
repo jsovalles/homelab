@@ -71,6 +71,21 @@ cloud_vms = {
 }
 
 lxcs = {
+  # Proxmox Backup Server on the NAS; datastore = bind mount of tank/pbs (Ansible, lxc_mounts)
+  pbs = {
+    ansible     = { groups = ["lxc_apps"], vars = { lxc_app = "pbs" } }
+    node        = "pve-02"
+    vmid        = 105
+    template    = "debian-13"
+    cores       = 2
+    memory      = 2048
+    swap        = 512
+    disk_size   = 8
+    tags        = ["backup"]
+    description = "Proxmox Backup Server – datastore on tank/pbs"
+    backup      = false
+    mounts      = [{ dataset = "tank/pbs", path = "/mnt/datastore/main", uid = 34, gid = 34 }]
+  }
   gotify = {
     ansible   = { groups = ["lxc_apps"], vars = { lxc_app = "gotify" } }
     node      = "pve-01"
@@ -84,8 +99,11 @@ lxcs = {
   }
 }
 
+# Storage: "local" until PBS is registered (make lxc-apps), then "pbs" (docs/nas.md)
 backup_job = {
-  storage   = "local"
-  schedule  = "02:00"
-  keep_last = 7
+  storage      = "local"
+  schedule     = "02:00"
+  keep_daily   = 7
+  keep_weekly  = 4
+  keep_monthly = 6
 }

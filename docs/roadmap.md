@@ -25,8 +25,9 @@ Kubernetes-style scaling, along the lines of
       Waits for the own domain (DuckDNS is not reliable enough for certificates)
 - [x] OpenTofu verifies the Proxmox API certificate against the cluster CA (`insecure = false`)
 - [ ] Proxmox API certificate via ACME once the own domain exists (replaces the cluster-CA trust)
-- [ ] Off-host backups: point `backup_job.storage` at the future NAS node (Proxmox on the NAS,
-      NFS/PBS). Until then backups live on the same disk as the guests
+- [ ] Off-host backups: PBS on the NAS (pve-02, `docs/nas.md`) – encrypted, 7/4/6 retention;
+      switch `backup_job.storage` to `pbs` after the rollout. Real redundancy once `tank` is the
+      WD Red mirror; an off-site copy (second PBS / cloud) later
 - [x] Image updates: every image pinned to version@digest, Renovate PRs (Watchtower removed)
 - [x] Service catalog (`group_vars/all/services.yml`): Traefik routes + firewall ports for any
       host and every Proxmox node; MySpeed moved into the Docker stack (LXC removed)

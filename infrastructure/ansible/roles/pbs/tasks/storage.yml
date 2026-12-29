@@ -1,0 +1,159 @@
+---
+# Runs on the API node (pvesm/pmxcfs are cluster-wide). The storage holds the token secret and
+# the client-side encryption key (both from SOPS); the key never changes once set.
+# Text output only ("Fingerprint (sha256): aa:bb:…")
+- name: Read the PBS certificate fingerprint
+  ansible.builtin.command: proxmox-backup-manager cert info
+  register: _pbs_cert
+  changed_when: false
+  check_mode: false
+  # not installed yet in a first check-mode run
+  failed_when: _pbs_cert.rc != 0 and not ansible_check_mode
+
+- name: Parse the fingerprint
+  ansible.builtin.set_fact:
+    _pbs_fingerprint: >-
+      {{ ((_pbs_cert.stdout | default('')) | regex_findall('(?i)fingerprint[^:]*:[ ]*((?:[0-9a-f]{2}:){31}[0-9a-f]{2})') + ['']) | first }}
+
+- name: Ensure the fingerprint was found
+  ansible.builtin.assert:
+    that: _pbs_fingerprint | length == 95
+    fail_msg: "Could not read the certificate fingerprint from `proxmox-backup-manager cert info` (output format changed?)."
+    quiet: true
+  when: not (ansible_check_mode and _pbs_cert.rc != 0)
+
+- name: Ensure the controller can create the encryption key
+  ansible.builtin.command: which proxmox-backup-client
+  register: _pbs_client
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: The key needs proxmox-backup-client on the controller
+  ansible.builtin.assert:
+    that: _pbs_client.rc == 0 or (pbs_encryption_key | default('')) | length > 0
+    fail_msg: "proxmox-backup-client is missing on the controller (part of Proxmox VE; on Debian: apt install proxmox-backup-client)."
+    quiet: true
+
+- name: Generate the client-side encryption key (once) into SOPS
+  when: (pbs_encryption_key | default('')) | length == 0 and not ansible_check_mode
+  delegate_to: localhost
+  become: false
+  block:
+    - name: Temporary directory for the key
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .pbs-key
+      register: _pbs_key_tmp
+
+    - name: Create the key (no passphrase – Proxmox VE uses it unattended)
+      ansible.builtin.command:
+        cmd: proxmox-backup-client key create {{ _pbs_key_tmp.path }}/key.json --kdf none
+        creates: "{{ _pbs_key_tmp.path }}/key.json"
+
+    - name: Read the key
+      ansible.builtin.slurp:
+        src: "{{ _pbs_key_tmp.path }}/key.json"
+      register: _pbs_key_new
+      no_log: true
+
+    - name: Write the key into SOPS
+      ansible.builtin.command:
+        argv: [sops, set, "{{ pbs_sops_file }}", '["pbs_encryption_key"]', "{{ _pbs_key_new.content | b64decode | to_json }}"]
+      changed_when: true
+      no_log: true
+
+    - name: Use the new key in this run
+      ansible.builtin.set_fact:
+        pbs_encryption_key: "{{ _pbs_key_new.content | b64decode }}"
+      no_log: true
+  always:
+    - name: Remove the temporary key directory
+      ansible.builtin.file:
+        path: "{{ _pbs_key_tmp.path }}"
+        state: absent
+      when: _pbs_key_tmp.path is defined
+
+- name: Read the storage in Proxmox VE
+  ansible.builtin.command: pvesh get /storage/{{ pbs_storage_id }} --output-format json
+  register: _pbs_pve_storage
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ pve_api_node }}"
+
+- name: Desired storage settings
+  ansible.builtin.set_fact:
+    _pbs_storage_want:
+      server: "{{ guest_ips[inventory_hostname] }}"
+      datastore: "{{ pbs_datastore }}"
+      username: "{{ _pbs_token_id }}"
+      fingerprint: "{{ _pbs_fingerprint }}"
+    _pbs_storage_have: "{{ (_pbs_pve_storage.stdout | from_json) if _pbs_pve_storage.rc == 0 else {} }}"
+
+# Proxmox logs in to PBS when the storage is added: the password is read from stdin (`--password`
+# without a value), never from the command line. The encryption key is written below.
+- name: Add storage {{ pbs_storage_id }}
+  ansible.builtin.command:
+    argv:
+      - pvesm
+      - add
+      - pbs
+      - "{{ pbs_storage_id }}"
+      - --content
+      - backup
+      - --server
+      - "{{ _pbs_storage_want.server }}"
+      - --datastore
+      - "{{ _pbs_storage_want.datastore }}"
+      - --username
+      - "{{ _pbs_storage_want.username }}"
+      - --fingerprint
+      - "{{ _pbs_storage_want.fingerprint }}"
+      - --password
+    stdin: "{{ pbs_token_secret }}"
+  when: _pbs_pve_storage.rc != 0
+  changed_when: true
+  no_log: true
+  delegate_to: "{{ pve_api_node }}"
+
+- name: Update storage {{ pbs_storage_id }}
+  ansible.builtin.command:
+    argv: "{{ ['pvesm', 'set', pbs_storage_id] + _pbs_storage_args }}"
+  vars:
+    _pbs_storage_args: >-
+      {%- set a = [] -%}
+      {%- for k, v in _pbs_storage_want.items() if _pbs_storage_have.get(k) != v -%}
+      {%- set _ = a.extend(['--' ~ k, v]) -%}
+      {%- endfor -%}
+      {{ a }}
+  when: _pbs_pve_storage.rc == 0 and _pbs_storage_args | length > 0
+  changed_when: true
+  delegate_to: "{{ pve_api_node }}"
+
+# Compared on every run: a token recreated in an earlier, half-finished run is still corrected
+# (through the environment – never a process argument or a temp file). The key is written once
+# and never replaced (old backups need the old key).
+- name: Token secret and encryption key of the storage
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      umask 077
+      d=/etc/pve/priv/storage
+      if [ "$(cat "$d/{{ pbs_storage_id }}.pw" 2>/dev/null || true)" != "$PBS_SECRET" ]; then
+        printf '%s' "$PBS_SECRET" > "$d/{{ pbs_storage_id }}.pw"; echo password
+      fi
+      if [ ! -s "$d/{{ pbs_storage_id }}.enc" ]; then
+        printf '%s' "$PBS_KEY" > "$d/{{ pbs_storage_id }}.enc"; echo key
+      fi
+    executable: /bin/sh
+  environment:
+    PBS_SECRET: "{{ pbs_token_secret }}"
+    PBS_KEY: "{{ pbs_encryption_key }}"
+  register: _pbs_storage_secrets
+  changed_when: _pbs_storage_secrets.stdout | length > 0
+  when: not ansible_check_mode
+  no_log: true
+  delegate_to: "{{ pve_api_node }}"

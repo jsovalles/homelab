@@ -1,0 +1,21 @@
+---
+# Proxmox Backup Server inside an LXC (repo: pbs-no-subscription for the container's Debian release).
+pbs_datastore: main
+# Bind mount of the tank dataset (lxc_mounts); owned by the container's backup user (34:34)
+pbs_datastore_path: /mnt/datastore/main
+pbs_gc_schedule: daily
+pbs_verify_schedule: "sat 03:00"
+# Re-verify a backup after this many days
+pbs_verify_outdated_after: 30
+
+# Least-privilege account Proxmox VE uses: DatastoreBackup on the datastore (owners may prune
+# their own backups), token only
+pbs_user: pve@pbs
+pbs_token: homelab
+
+# Production: the token secret and the client-side encryption key go into SOPS and PBS is
+# registered as storage `pbs_storage_id` in the cluster. The test environment does neither.
+pbs_store_secrets: true
+pbs_register_storage: true
+pbs_storage_id: pbs
+pbs_sops_file: "{{ inventory_dir }}/group_vars/all/secrets.sops.yaml"
