@@ -60,8 +60,20 @@
     proxmox-backup-manager datastore create {{ pbs_datastore }} {{ pbs_datastore_path }}
     --gc-schedule {{ pbs_gc_schedule | quote }}
     {{ '--reuse-datastore true' if _pbs_chunks.stat.exists else '' }}
-  when: pbs_datastore not in ((_pbs_datastores.stdout if _pbs_datastores.rc == 0 else '[]') | from_json | map(attribute='name') | list)
+  when: _pbs_datastore_have is none
   changed_when: true
+  vars:
+    _pbs_datastore_have: &pbs_datastore_have >-
+      {{ (_pbs_datastores.stdout if _pbs_datastores.rc == 0 else '[]') | from_json
+         | selectattr('name', 'equalto', pbs_datastore) | first | default(none) }}
+
+- name: GC schedule of datastore {{ pbs_datastore }}
+  ansible.builtin.command: >-
+    proxmox-backup-manager datastore update {{ pbs_datastore }} --gc-schedule {{ pbs_gc_schedule | quote }}
+  when: _pbs_datastore_have is not none and _pbs_datastore_have['gc-schedule'] | default('') != pbs_gc_schedule
+  changed_when: true
+  vars:
+    _pbs_datastore_have: *pbs_datastore_have
 
 - name: Read the verify jobs
   ansible.builtin.command: proxmox-backup-manager verify-job list --output-format json
@@ -75,8 +87,24 @@
     proxmox-backup-manager verify-job create verify-{{ pbs_datastore }} --store {{ pbs_datastore }}
     --schedule {{ pbs_verify_schedule | quote }} --ignore-verified true
     --outdated-after {{ pbs_verify_outdated_after }}
-  when: ('verify-' ~ pbs_datastore) not in ((_pbs_verify_jobs.stdout if _pbs_verify_jobs.rc == 0 else '[]') | from_json | map(attribute='id') | list)
+  when: _pbs_verify_have is none
   changed_when: true
+  vars:
+    _pbs_verify_have: &pbs_verify_have >-
+      {{ (_pbs_verify_jobs.stdout if _pbs_verify_jobs.rc == 0 else '[]') | from_json
+         | selectattr('id', 'equalto', 'verify-' ~ pbs_datastore) | first | default(none) }}
+
+- name: Update the verify job's schedule and interval
+  ansible.builtin.command: >-
+    proxmox-backup-manager verify-job update verify-{{ pbs_datastore }}
+    --schedule {{ pbs_verify_schedule | quote }} --outdated-after {{ pbs_verify_outdated_after }}
+  when: >-
+    _pbs_verify_have is not none and
+    (_pbs_verify_have.schedule | default('') != pbs_verify_schedule
+     or _pbs_verify_have['outdated-after'] | default(0) | int != pbs_verify_outdated_after | int)
+  changed_when: true
+  vars:
+    _pbs_verify_have: *pbs_verify_have
 
 # ---------------------------------------------------------------- user + token
 - name: Read the users
