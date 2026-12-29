@@ -39,11 +39,14 @@ jobs:
           python3 - <<'PY' > /tmp/requirements-git.yml
           import yaml
           reqs = yaml.safe_load(open("requirements.yml"))["collections"]
-          print(yaml.safe_dump({"collections": [
-              {"name": f"https://github.com/ansible-collections/{c['name']}.git", "type": "git", "version": c["version"]}
-              for c in reqs]}))
+          git = [{"name": f"https://github.com/ansible-collections/{c['name']}.git", "type": "git", "version": c["version"]}
+                 for c in reqs]
+          # dependency of community.general/docker (--no-deps: resolving it would ask Galaxy)
+          git.append({"name": "https://github.com/ansible-collections/community.library_inventory_filtering.git",
+                      "type": "git", "version": "1.1.5"})
+          print(yaml.safe_dump({"collections": git}))
           PY
-          ansible-galaxy collection install -r /tmp/requirements-git.yml -p .cache/collections
+          ansible-galaxy collection install --no-deps -r /tmp/requirements-git.yml -p .cache/collections
       # CI has no age key: the ansible-lint hook loads group_vars without the SOPS plugin
       - run: pre-commit run --all-files --show-diff-on-failure
 
