@@ -227,6 +227,8 @@ variable "lxcs" {
       uid       = number
       gid       = number
       read_only = optional(bool, false)
+      # ZFS properties of the dataset, e.g. atime for PBS garbage collection
+      properties = optional(map(string), {})
     })), [])
     ansible = optional(object({ groups = list(string), vars = optional(any, {}) }), { groups = [] })
   }))

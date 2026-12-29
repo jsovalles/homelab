@@ -84,7 +84,7 @@ lxcs = {
     tags        = ["backup"]
     description = "Proxmox Backup Server – datastore on tank/pbs"
     backup      = false
-    mounts      = [{ dataset = "tank/pbs", path = "/mnt/datastore/main", uid = 34, gid = 34 }]
+    mounts      = [{ dataset = "tank/pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, properties = { atime = "on", relatime = "on" } }]
   }
   gotify = {
     ansible   = { groups = ["lxc_apps"], vars = { lxc_app = "gotify" } }

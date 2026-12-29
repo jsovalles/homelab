@@ -8,8 +8,9 @@ pbs_verify_schedule: "sat 03:00"
 # Re-verify a backup after this many days
 pbs_verify_outdated_after: 30
 
-# Least-privilege account Proxmox VE uses: DatastoreBackup on the datastore (owners may prune
-# their own backups), token only
+# Least-privilege account Proxmox VE uses: DatastorePowerUser on the datastore (backup and
+# prune – the PVE job applies the retention)
+# token only
 pbs_user: pve@pbs
 pbs_token: homelab
 

@@ -5,7 +5,7 @@ Proxmox Backup Server in an LXC (`make lxc-apps`, VMID 105 on pve-02):
 - installs `proxmox-backup-server` from the no-subscription repository (signing key copied from the
   Proxmox node), datastore `main` on the `tank/pbs` bind mount (`lxc_mounts`), daily garbage
   collection and a weekly verify job; a rebuilt container re-uses the existing datastore;
-- user `pve@pbs` with token `homelab`, both with `DatastoreBackup` on the datastore only; the token
+- user `pve@pbs` with token `homelab`, both with `DatastorePowerUser` (backup + prune for the retention) on the datastore only; the token
   secret goes to SOPS (`pbs_token_secret`) – a token without its secret in SOPS is recreated;
 - registers the datastore as cluster storage `pbs` on the API node (`pvesm`), with the
   certificate fingerprint and a **client-side encryption key** generated once into SOPS

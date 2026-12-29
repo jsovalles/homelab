@@ -21,7 +21,7 @@
       ansible.builtin.include_role:
         name: lxc_mounts
         apply:
-          tags: [lxc_mounts]
+          tags: [lxc_mounts, pbs]
       when: lxc_mounts | default([]) | length > 0
       tags: [lxc_mounts, pbs]
   roles:

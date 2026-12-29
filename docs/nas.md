@@ -29,6 +29,10 @@ zpool create -o ashift=12 -o autoexpand=on \
   -O mountpoint=/tank tank /dev/disk/by-id/<disk>
 ```
 
+`atime=off` is the pool default; datasets that need it set their own properties through
+`mounts[].properties` in `terraform.tfvars` (PBS: `atime=on`, `relatime=on` – its garbage
+collection relies on access times).
+
 Today: one 2 TB test disk (`ata-ST2000DM008-2FR102_ZFL07GTB`) – **no redundancy**, test data only.
 
 ### Moving to the two WD Red Plus 4 TB (mirror)

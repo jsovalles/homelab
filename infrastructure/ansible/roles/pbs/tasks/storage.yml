@@ -37,8 +37,52 @@
     fail_msg: "proxmox-backup-client is missing on the controller (part of Proxmox VE; on Debian: apt install proxmox-backup-client)."
     quiet: true
 
+# The key in use is the one in the storage's .enc file: SOPS must hold the same key, or the
+# SOPS/offline copy cannot restore the backups
+- name: Read the encryption key the cluster uses
+  ansible.builtin.slurp:
+    src: /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
+  register: _pbs_cluster_key
+  failed_when: false
+  no_log: true
+  delegate_to: "{{ pve_api_node }}"
+
+- name: Recover the cluster's key into SOPS (SOPS lost it)
+  when:
+    - _pbs_cluster_key.content is defined
+    - (pbs_encryption_key | default('')) | length == 0
+    - not ansible_check_mode
+  delegate_to: localhost
+  become: false
+  block:
+    - name: Write the cluster's key into SOPS
+      ansible.builtin.command:
+        argv: [sops, set, "{{ pbs_sops_file }}", '["pbs_encryption_key"]', "{{ _pbs_cluster_key.content | b64decode | to_json }}"]
+      changed_when: true
+      no_log: true
+      when: pbs_store_secrets | bool
+
+    - name: Use the cluster's key in this run
+      ansible.builtin.set_fact:
+        pbs_encryption_key: "{{ _pbs_cluster_key.content | b64decode }}"
+      no_log: true
+
+- name: Ensure SOPS and the cluster use the same key
+  ansible.builtin.assert:
+    that: (_pbs_cluster_key.content | b64decode | from_json) == (pbs_encryption_key | from_json)
+    fail_msg: >-
+      pbs_encryption_key in SOPS differs from /etc/pve/priv/storage/{{ pbs_storage_id }}.enc on
+      {{ pve_api_node }}. Backups use the cluster's key – find out which one is right and fix the other
+      by hand; it is never replaced automatically.
+    quiet: true
+  when: _pbs_cluster_key.content is defined and (pbs_encryption_key | default('')) | length > 0
+
+# Only for a new storage: a key in use is never replaced
 - name: Generate the client-side encryption key (once) into SOPS
-  when: (pbs_encryption_key | default('')) | length == 0 and not ansible_check_mode
+  when:
+    - (pbs_encryption_key | default('')) | length == 0
+    - _pbs_cluster_key.content is not defined
+    - not ansible_check_mode
   delegate_to: localhost
   become: false
   block:
@@ -113,7 +157,7 @@
       - --fingerprint
       - "{{ _pbs_storage_want.fingerprint }}"
       - --password
-    stdin: "{{ pbs_token_secret }}"
+    stdin: "{{ pbs_token_secret | default('') if ansible_check_mode else pbs_token_secret }}"
   when: _pbs_pve_storage.rc != 0
   changed_when: true
   no_log: true

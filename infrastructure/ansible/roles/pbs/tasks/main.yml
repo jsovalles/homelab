@@ -1,5 +1,11 @@
 ---
 # ---------------------------------------------------------------- install
+# Run with only --tags pbs the play gathers no facts
+- name: Gather the facts the role needs
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: ansible_facts.distribution_release is not defined
+
 # The Proxmox signing key comes from the node (already trusted there), not from a download
 - name: Read the Proxmox archive key on the node
   ansible.builtin.slurp:
@@ -151,12 +157,12 @@
 # The user's and the token's privileges intersect: both need the role on the datastore
 - name: Datastore permission for the user and its token
   ansible.builtin.command: >-
-    proxmox-backup-manager acl update /datastore/{{ pbs_datastore }} DatastoreBackup --auth-id {{ item | quote }}
+    proxmox-backup-manager acl update /datastore/{{ pbs_datastore }} DatastorePowerUser --auth-id {{ item | quote }}
   loop: ["{{ pbs_user }}", "{{ _pbs_token_id }}"]
   when: >-
     ((_pbs_acls.stdout if _pbs_acls.rc == 0 else '[]') | from_json
      | selectattr('ugid', 'equalto', item) | selectattr('path', 'equalto', '/datastore/' ~ pbs_datastore)
-     | selectattr('roleid', 'equalto', 'DatastoreBackup') | list | length) == 0
+     | selectattr('roleid', 'equalto', 'DatastorePowerUser') | list | length) == 0
   changed_when: true
 
 # ---------------------------------------------------------------- register in Proxmox VE

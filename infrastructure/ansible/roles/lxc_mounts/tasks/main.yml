@@ -4,6 +4,8 @@
   community.general.zfs:
     name: "{{ item.dataset }}"
     state: present
+    # the pool may set atime=off: PBS garbage collection needs atime on its datastore
+    extra_zfs_properties: "{{ item.properties | default({}, true) }}"
   loop: "{{ lxc_mounts_list }}"
   loop_control:
     label: "{{ item.dataset }}"
