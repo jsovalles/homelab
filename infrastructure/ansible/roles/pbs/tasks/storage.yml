@@ -108,6 +108,17 @@
       existing backups.
     quiet: true
 
+# The storage remembers the fingerprint of its key: a different key could not decrypt the
+# existing backups (the key file comparison above needs the file, this works without it)
+- name: Ensure the key matches the one the storage was set up with
+  ansible.builtin.assert:
+    that: ((pbs_encryption_key | from_json).fingerprint | default('') | lower) == (_pbs_storage_key_fp | lower)
+    fail_msg: >-
+      pbs_encryption_key does not match storage {{ pbs_storage_id }}'s key ({{ _pbs_storage_key_fp }}):
+      it could not decrypt the existing backups. Put the original key from the offline copy into SOPS.
+    quiet: true
+  when: _pbs_storage_encrypted | bool and (pbs_encryption_key | default('')) | length > 0
+
 - name: The key needs proxmox-backup-client on the controller
   ansible.builtin.assert:
     that: _pbs_client.rc == 0 or (pbs_encryption_key | default('')) | length > 0 or _pbs_cluster_key.content is defined
@@ -175,7 +186,7 @@
 # Written once, never replaced (old backups need the old key)
 - name: Store the encryption key
   ansible.builtin.shell:
-    cmd: umask 077 && cat > /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
+    cmd: umask 077 && mkdir -p /etc/pve/priv/storage && cat > /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
     stdin: "{{ pbs_encryption_key }}"
     stdin_add_newline: false
     executable: /bin/sh
@@ -277,7 +288,7 @@
 
 - name: Store the token secret
   ansible.builtin.shell:
-    cmd: umask 077 && cat > /etc/pve/priv/storage/{{ pbs_storage_id }}.pw
+    cmd: umask 077 && mkdir -p /etc/pve/priv/storage && cat > /etc/pve/priv/storage/{{ pbs_storage_id }}.pw
     stdin: "{{ pbs_token_secret }}"
     stdin_add_newline: false
     executable: /bin/sh
