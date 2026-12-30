@@ -50,6 +50,23 @@
   check_mode: false
   failed_when: false
 
+# The datastore must live on the bind-mounted dataset, never on the container's small root disk
+- name: Check that the datastore path is a mount point
+  ansible.builtin.command: mountpoint -q {{ pbs_datastore_path }}
+  register: _pbs_mountpoint
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Ensure the datastore path is mounted
+  ansible.builtin.assert:
+    that: _pbs_mountpoint.rc == 0
+    fail_msg: >-
+      {{ pbs_datastore_path }} is not a mount point in the container – the datastore would land on the
+      root disk. Add it to `mounts` in terraform.tfvars (path = pbs_datastore_path) and run lxc_mounts.
+    quiet: true
+  when: not ansible_check_mode
+
 - name: Check for an existing datastore on the mount (container rebuilt)
   ansible.builtin.stat:
     path: "{{ pbs_datastore_path }}/.chunks"

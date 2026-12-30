@@ -125,6 +125,27 @@
     fail_msg: "proxmox-backup-client is missing on the controller (part of Proxmox VE; on Debian: apt install proxmox-backup-client)."
     quiet: true
 
+# A reused datastore with backups but no key anywhere (cluster rebuilt, SOPS lost it): a new key
+# could not restore them
+- name: Look for existing backups in the datastore
+  ansible.builtin.shell:
+    cmd: find {{ pbs_datastore_path | quote }} -mindepth 2 -maxdepth 8 \( -name '*.didx' -o -name '*.fidx' \) -print -quit
+  register: _pbs_existing_backups
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: (pbs_encryption_key | default('')) | length == 0 and not _pbs_cluster_key_file.stat.exists
+
+- name: Ensure a new key is not generated for existing backups
+  ansible.builtin.assert:
+    that: (_pbs_existing_backups.stdout | default('')) | length == 0 or pbs_allow_new_key | bool
+    fail_msg: >-
+      The datastore already holds backups, but no encryption key was found (SOPS, cluster). Put the
+      original key from the offline copy into SOPS (pbs_encryption_key) and re-run. Only if those
+      backups are unencrypted or no longer needed: re-run with -e pbs_allow_new_key=true.
+    quiet: true
+  when: _pbs_existing_backups.stdout is defined
+
 # Decided up front: a block's condition is re-evaluated for every task in it (including
 # `always`), and the last task sets pbs_encryption_key
 - name: Generate a key only for a new storage (a key in use is never replaced)

@@ -119,14 +119,25 @@
       when: _lxc_mounts_protected | bool
       changed_when: true
 
-# A running container only sees new mount points after a restart
+# Mount point changes on a running container stay pending until a restart – also those from an
+# earlier run that stopped before its restart
+- name: Read pending mount point changes
+  ansible.builtin.command: pct pending {{ proxmox_vmid }}
+  register: _lxc_mounts_pending
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ proxmox_node }}"
+
 - name: Restart the container to apply the mount points
   ansible.builtin.command: pct reboot {{ proxmox_vmid }}
-  when: _lxc_mounts_set is changed and not ansible_check_mode
+  when: >-
+    not ansible_check_mode and
+    (_lxc_mounts_set is changed or _lxc_mounts_pending.stdout_lines | select('match', '^(new|del) mp[0-9]+:') | list | length > 0)
+  register: _lxc_mounts_reboot
   changed_when: true
   delegate_to: "{{ proxmox_node }}"
 
 - name: Wait for the container after the restart
   ansible.builtin.wait_for_connection:
     timeout: 120
-  when: _lxc_mounts_set is changed and not ansible_check_mode
+  when: _lxc_mounts_reboot is not skipped

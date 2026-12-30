@@ -27,6 +27,7 @@ container's password (`make tf-output ARGS='-json guest_passwords'`). The test c
 | `pbs_user` | str | PBS user Proxmox VE backs up as |
 | `pbs_token` | str | API token name of that user |
 | `pbs_store_secrets` | bool | Write the token secret and encryption key to SOPS (production) |
+| `pbs_allow_new_key` | bool | Allow a new encryption key although the datastore holds backups |
 | `pbs_register_storage` | bool | Register PBS as storage in the Proxmox cluster |
 | `pbs_storage_id` | str | Storage ID in Proxmox VE |
 | `pbs_sops_file` | path | SOPS file for the secrets |

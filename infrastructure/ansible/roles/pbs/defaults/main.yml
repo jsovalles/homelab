@@ -17,6 +17,9 @@ pbs_token: homelab
 # Production: the token secret and the client-side encryption key go into SOPS and PBS is
 # registered as storage `pbs_storage_id` in the cluster. The test environment does neither.
 pbs_store_secrets: true
+# Generate a new encryption key although the datastore already holds backups (they could not be
+# restored with it) – only on explicit request
+pbs_allow_new_key: false
 pbs_register_storage: true
 pbs_storage_id: pbs
 pbs_sops_file: "{{ inventory_dir }}/group_vars/all/secrets.sops.yaml"
