@@ -67,6 +67,19 @@
       {{ (_pbs_datastores.stdout if _pbs_datastores.rc == 0 else '[]') | from_json
          | selectattr('name', 'equalto', pbs_datastore) | first | default(none) }}
 
+- name: Ensure the existing datastore uses pbs_datastore_path
+  ansible.builtin.assert:
+    that: _pbs_datastore_have.path == pbs_datastore_path
+    fail_msg: >-
+      Datastore {{ pbs_datastore }} uses {{ _pbs_datastore_have.path }}, not {{ pbs_datastore_path }}.
+      PBS does not move datastores: stop backups, move the data, then point it at the new path
+      (proxmox-backup-manager datastore remove {{ pbs_datastore }} and re-run the role – it reuses
+      the existing .chunks), or set pbs_datastore_path back.
+    quiet: true
+  when: _pbs_datastore_have is not none
+  vars:
+    _pbs_datastore_have: *pbs_datastore_have
+
 - name: GC schedule of datastore {{ pbs_datastore }}
   ansible.builtin.command: >-
     proxmox-backup-manager datastore update {{ pbs_datastore }} --gc-schedule {{ pbs_gc_schedule | quote }}
