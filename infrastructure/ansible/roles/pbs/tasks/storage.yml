@@ -22,19 +22,25 @@
     quiet: true
   when: not (ansible_check_mode and _pbs_cert.rc != 0)
 
-- name: Read the storage in Proxmox VE
-  ansible.builtin.command: pvesh get /storage/{{ pbs_storage_id }} --output-format json
-  register: _pbs_pve_storage
+# The full list must be readable: a failed query must never look like "no storage yet" (that
+# would skip the key checks below)
+- name: Read the storages in Proxmox VE
+  ansible.builtin.command: pvesh get /storage --output-format json
+  register: _pbs_pve_storages
   changed_when: false
   check_mode: false
-  failed_when: false
   delegate_to: "{{ pve_api_node }}"
+
+- name: Storage config, none = not added yet
+  ansible.builtin.set_fact:
+    _pbs_storage_cfg: >-
+      {{ _pbs_pve_storages.stdout | from_json | selectattr('storage', 'equalto', pbs_storage_id) | first | default(none) }}
 
 - name: Is the storage already encrypted
   ansible.builtin.set_fact:
     # fingerprint of the key the storage was set up with ('' = none / no storage yet)
     _pbs_storage_key_fp: >-
-      {{ ((_pbs_pve_storage.stdout | from_json).get('encryption-key') if _pbs_pve_storage.rc == 0 else none) | default('', true) }}
+      {{ (_pbs_storage_cfg.get('encryption-key') if _pbs_storage_cfg is not none else none) | default('', true) }}
 
 - name: Is the storage already encrypted (flag)
   ansible.builtin.set_fact:
@@ -128,12 +134,14 @@
 # A reused datastore with backups but no key anywhere (cluster rebuilt, SOPS lost it): a new key
 # could not restore them
 - name: Look for existing backups in the datastore
-  ansible.builtin.shell:
-    cmd: find {{ pbs_datastore_path | quote }} -mindepth 2 -maxdepth 8 \( -name '*.didx' -o -name '*.fidx' \) -print -quit
+  ansible.builtin.command:
+    # every namespace level (PBS allows 7); .chunks holds only data chunks
+    argv: [find, "{{ pbs_datastore_path }}", -mindepth, 1, -name, .chunks, -prune, -o, (, -name, "*.didx", -o, -name, "*.fidx", ), -print, -quit]
   register: _pbs_existing_backups
   changed_when: false
   check_mode: false
-  failed_when: false
+  # an unreadable datastore must not look empty; in check mode the path may not exist yet
+  failed_when: _pbs_existing_backups.rc != 0 and not ansible_check_mode
   when: (pbs_encryption_key | default('')) | length == 0 and not _pbs_cluster_key_file.stat.exists
 
 - name: Ensure a new key is not generated for existing backups
@@ -202,7 +210,7 @@
       datastore: "{{ pbs_datastore }}"
       username: "{{ _pbs_token_id }}"
       fingerprint: "{{ _pbs_fingerprint }}"
-    _pbs_storage_have: "{{ (_pbs_pve_storage.stdout | from_json) if _pbs_pve_storage.rc == 0 else {} }}"
+    _pbs_storage_have: "{{ _pbs_storage_cfg if _pbs_storage_cfg is not none else {} }}"
 
 # Written once, never replaced (old backups need the old key)
 - name: Store the encryption key
@@ -241,7 +249,7 @@
       - /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
       - --password
     stdin: "{{ pbs_token_secret | default('') if ansible_check_mode else pbs_token_secret }}"
-  when: _pbs_pve_storage.rc != 0
+  when: _pbs_storage_cfg is none
   changed_when: true
   no_log: true
   delegate_to: "{{ pve_api_node }}"
@@ -256,7 +264,7 @@
       {%- set _ = a.extend(['--' ~ k, v]) -%}
       {%- endfor -%}
       {{ a }}
-  when: _pbs_pve_storage.rc == 0 and _pbs_storage_args | length > 0
+  when: _pbs_storage_cfg is not none and _pbs_storage_args | length > 0
   changed_when: true
   delegate_to: "{{ pve_api_node }}"
 
