@@ -23,14 +23,29 @@
   failed_when: _lxc_mounts_mountpoints.rc != 0 and not ansible_check_mode
   delegate_to: "{{ proxmox_node }}"
 
-- name: Ensure every dataset has a filesystem mountpoint
-  ansible.builtin.assert:
-    that: item.stdout.startswith('/')
-    fail_msg: "{{ item.item.dataset }} has no usable mountpoint ('{{ item.stdout }}') – set mountpoint on the dataset."
-    quiet: true
-  loop: "{{ _lxc_mounts_mountpoints.results }}"
+- name: Read whether the datasets are mounted
+  ansible.builtin.command: zfs get -H -o value mounted {{ item.dataset }}
+  loop: "{{ lxc_mounts_list }}"
   loop_control:
-    label: "{{ item.item.dataset }}"
+    label: "{{ item.dataset }}"
+  register: _lxc_mounts_mounted
+  changed_when: false
+  check_mode: false
+  failed_when: _lxc_mounts_mounted.rc != 0 and not ansible_check_mode
+  delegate_to: "{{ proxmox_node }}"
+
+# A path alone is not enough (canmount=off still reports one): binding an unmounted dataset's
+# directory would put the data on the parent filesystem
+- name: Ensure every dataset is mounted at a filesystem path
+  ansible.builtin.assert:
+    that: item.0.stdout.startswith('/') and item.1.stdout == 'yes'
+    fail_msg: >-
+      {{ item.0.item.dataset }} is not mounted at a path (mountpoint '{{ item.0.stdout }}', mounted
+      '{{ item.1.stdout }}') – check mountpoint/canmount on the dataset.
+    quiet: true
+  loop: "{{ _lxc_mounts_mountpoints.results | zip(_lxc_mounts_mounted.results) | list }}"
+  loop_control:
+    label: "{{ item.0.item.dataset }}"
   when: not ansible_check_mode
 
 # Owned by the container's uid/gid as seen from the host (unprivileged id mapping)

@@ -13,7 +13,7 @@ Proxmox Backup Server in an LXC (`make lxc-apps`, VMID 105 on pve-02):
   of the key.
 
 The backup job switches to it in `terraform.tfvars` (`backup_job.storage = "pbs"`, then
-`make tf-apply`). Web UI: `https://pbs.<domain>` / `pbs.home.arpa`, login `root@pam` with the
+`make tf-apply`). Web UI: `https://pbs.<domain>` (no plain-HTTP `home.arpa` route), login `root@pam` with the
 container's password (`make tf-output ARGS='-json guest_passwords'`). The test container
 (`pbs_test` group) neither writes secrets nor registers storage.
 

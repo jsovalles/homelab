@@ -24,11 +24,18 @@
 
 # The key in use is the one in the storage's .enc file: SOPS must hold the same key, or the
 # SOPS/offline copy cannot restore the backups
+- name: Check for the encryption key the cluster uses
+  ansible.builtin.stat:
+    path: /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
+  register: _pbs_cluster_key_file
+  delegate_to: "{{ pve_api_node }}"
+
+# An existing but unreadable key fails here: it must never look like a missing one
 - name: Read the encryption key the cluster uses
   ansible.builtin.slurp:
     src: /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
   register: _pbs_cluster_key
-  failed_when: false
+  when: _pbs_cluster_key_file.stat.exists
   no_log: true
   delegate_to: "{{ pve_api_node }}"
 
@@ -78,12 +85,16 @@
     fail_msg: "proxmox-backup-client is missing on the controller (part of Proxmox VE; on Debian: apt install proxmox-backup-client)."
     quiet: true
 
-# Only for a new storage: a key in use is never replaced
+# Decided up front: a block's condition is re-evaluated for every task in it (including
+# `always`), and the last task sets pbs_encryption_key
+- name: Generate a key only for a new storage (a key in use is never replaced)
+  ansible.builtin.set_fact:
+    _pbs_generate_key: >-
+      {{ (pbs_encryption_key | default('')) | length == 0
+         and not _pbs_cluster_key_file.stat.exists and not ansible_check_mode }}
+
 - name: Generate the client-side encryption key (once) into SOPS
-  when:
-    - (pbs_encryption_key | default('')) | length == 0
-    - _pbs_cluster_key.content is not defined
-    - not ansible_check_mode
+  when: _pbs_generate_key | bool
   delegate_to: localhost
   become: false
   block:
@@ -179,27 +190,93 @@
   changed_when: true
   delegate_to: "{{ pve_api_node }}"
 
+# --------------------------------------------------- token secret + key in /etc/pve/priv
+# Values go through stdin – never a process argument, environment or temp file
+- name: Check for the stored token secret
+  ansible.builtin.stat:
+    path: /etc/pve/priv/storage/{{ pbs_storage_id }}.pw
+  register: _pbs_pw_file
+  delegate_to: "{{ pve_api_node }}"
+
+- name: Read the stored token secret
+  ansible.builtin.slurp:
+    src: /etc/pve/priv/storage/{{ pbs_storage_id }}.pw
+  register: _pbs_pw
+  when: _pbs_pw_file.stat.exists
+  no_log: true
+  delegate_to: "{{ pve_api_node }}"
+
 # Compared on every run: a token recreated in an earlier, half-finished run is still corrected
-# (through the environment – never a process argument or a temp file). The key is written once
-# and never replaced (old backups need the old key).
-- name: Token secret and encryption key of the storage
-  ansible.builtin.shell:
-    cmd: |
-      set -eu
-      umask 077
-      d=/etc/pve/priv/storage
-      if [ "$(cat "$d/{{ pbs_storage_id }}.pw" 2>/dev/null || true)" != "$PBS_SECRET" ]; then
-        printf '%s' "$PBS_SECRET" > "$d/{{ pbs_storage_id }}.pw"; echo password
-      fi
-      if [ ! -s "$d/{{ pbs_storage_id }}.enc" ]; then
-        printf '%s' "$PBS_KEY" > "$d/{{ pbs_storage_id }}.enc"; echo key
-      fi
-    executable: /bin/sh
-  environment:
-    PBS_SECRET: "{{ pbs_token_secret }}"
-    PBS_KEY: "{{ pbs_encryption_key }}"
-  register: _pbs_storage_secrets
-  changed_when: _pbs_storage_secrets.stdout | length > 0
+- name: Does the stored token secret differ from SOPS
+  ansible.builtin.set_fact:
+    _pbs_pw_stale: "{{ (_pbs_pw.content | default('') | b64decode) != pbs_token_secret }}"
   when: not ansible_check_mode
   no_log: true
+
+# A stale secret (e.g. an older secrets file restored) must not replace a working one
+- name: Check the token secret against PBS before storing it
+  ansible.builtin.uri:
+    url: https://{{ _pbs_storage_want.server }}:8007/api2/json/version
+    headers:
+      Authorization: PBSAPIToken={{ _pbs_token_id }}:{{ pbs_token_secret }}
+    validate_certs: false
+    status_code: [200, 401]
+  register: _pbs_secret_check
+  when: not ansible_check_mode and _pbs_pw_stale | bool
+  no_log: true
+  delegate_to: "{{ pve_api_node }}"
+
+- name: Ensure the token secret in SOPS is valid
+  ansible.builtin.assert:
+    that: _pbs_secret_check.status == 200
+    fail_msg: >-
+      PBS rejects pbs_token_secret from SOPS (stale secrets file?). The storage keeps its current
+      secret. To renew: in the PBS container run `proxmox-backup-manager user delete-token
+      {{ pbs_user }} {{ pbs_token }}` and re-run the role – it recreates the token and stores
+      the new secret in SOPS.
+    quiet: true
+  when: not ansible_check_mode and _pbs_pw_stale | bool
+
+- name: Store the token secret
+  ansible.builtin.shell:
+    cmd: umask 077 && cat > /etc/pve/priv/storage/{{ pbs_storage_id }}.pw
+    stdin: "{{ pbs_token_secret }}"
+    stdin_add_newline: false
+    executable: /bin/sh
+  when: not ansible_check_mode and _pbs_pw_stale | bool
+  changed_when: true
+  no_log: true
+  delegate_to: "{{ pve_api_node }}"
+
+# Written once, never replaced (old backups need the old key)
+- name: Store the encryption key
+  ansible.builtin.shell:
+    cmd: umask 077 && cat > /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
+    stdin: "{{ pbs_encryption_key }}"
+    stdin_add_newline: false
+    executable: /bin/sh
+  when: not ansible_check_mode and not _pbs_cluster_key_file.stat.exists
+  changed_when: true
+  no_log: true
+  delegate_to: "{{ pve_api_node }}"
+
+# The storage's encryption-key property makes Proxmox refuse to back up if the .enc file goes
+# missing (instead of silently writing unencrypted backups). pvesm reads the file's content;
+# only its path is on the command line.
+- name: Read the storage's encryption setting
+  ansible.builtin.command: pvesh get /storage/{{ pbs_storage_id }} --output-format json
+  register: _pbs_pve_storage_now
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ pve_api_node }}"
+
+- name: Register the key with the storage
+  ansible.builtin.command: >-
+    pvesm set {{ pbs_storage_id }} --encryption-key /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
+  when:
+    - not ansible_check_mode
+    - _pbs_pve_storage_now.rc == 0
+    - (_pbs_pve_storage_now.stdout | from_json).get('encryption-key') is none
+  changed_when: true
   delegate_to: "{{ pve_api_node }}"
