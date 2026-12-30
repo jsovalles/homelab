@@ -22,6 +22,24 @@
     quiet: true
   when: not (ansible_check_mode and _pbs_cert.rc != 0)
 
+- name: Read the storage in Proxmox VE
+  ansible.builtin.command: pvesh get /storage/{{ pbs_storage_id }} --output-format json
+  register: _pbs_pve_storage
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ pve_api_node }}"
+
+- name: Is the storage already encrypted
+  ansible.builtin.set_fact:
+    # fingerprint of the key the storage was set up with ('' = none / no storage yet)
+    _pbs_storage_key_fp: >-
+      {{ ((_pbs_pve_storage.stdout | from_json).get('encryption-key') if _pbs_pve_storage.rc == 0 else none) | default('', true) }}
+
+- name: Is the storage already encrypted (flag)
+  ansible.builtin.set_fact:
+    _pbs_storage_encrypted: "{{ _pbs_storage_key_fp | length > 0 }}"
+
 # The key in use is the one in the storage's .enc file: SOPS must hold the same key, or the
 # SOPS/offline copy cannot restore the backups
 - name: Check for the encryption key the cluster uses
@@ -79,6 +97,17 @@
   delegate_to: localhost
   become: false
 
+# Lost both copies (key file + SOPS): a new key could not restore the existing backups
+- name: Ensure an encrypted storage gets its original key back
+  ansible.builtin.assert:
+    that: not (_pbs_storage_encrypted | bool) or _pbs_cluster_key_file.stat.exists or (pbs_encryption_key | default('')) | length > 0
+    fail_msg: >-
+      Storage {{ pbs_storage_id }} is encrypted (key {{ _pbs_storage_key_fp }}),
+      but neither /etc/pve/priv/storage/{{ pbs_storage_id }}.enc nor SOPS has the key. Put the original key
+      from the offline copy into SOPS (pbs_encryption_key) and re-run; a new key would not restore the
+      existing backups.
+    quiet: true
+
 - name: The key needs proxmox-backup-client on the controller
   ansible.builtin.assert:
     that: _pbs_client.rc == 0 or (pbs_encryption_key | default('')) | length > 0 or _pbs_cluster_key.content is defined
@@ -91,7 +120,8 @@
   ansible.builtin.set_fact:
     _pbs_generate_key: >-
       {{ (pbs_encryption_key | default('')) | length == 0
-         and not _pbs_cluster_key_file.stat.exists and not ansible_check_mode }}
+         and not _pbs_cluster_key_file.stat.exists and not _pbs_storage_encrypted | bool
+         and not ansible_check_mode }}
 
 - name: Generate the client-side encryption key (once) into SOPS
   when: _pbs_generate_key | bool
@@ -133,14 +163,6 @@
         state: absent
       when: _pbs_key_tmp.path is defined
 
-- name: Read the storage in Proxmox VE
-  ansible.builtin.command: pvesh get /storage/{{ pbs_storage_id }} --output-format json
-  register: _pbs_pve_storage
-  changed_when: false
-  check_mode: false
-  failed_when: false
-  delegate_to: "{{ pve_api_node }}"
-
 - name: Desired storage settings
   ansible.builtin.set_fact:
     _pbs_storage_want:
@@ -150,6 +172,20 @@
       fingerprint: "{{ _pbs_fingerprint }}"
     _pbs_storage_have: "{{ (_pbs_pve_storage.stdout | from_json) if _pbs_pve_storage.rc == 0 else {} }}"
 
+# Written once, never replaced (old backups need the old key)
+- name: Store the encryption key
+  ansible.builtin.shell:
+    cmd: umask 077 && cat > /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
+    stdin: "{{ pbs_encryption_key }}"
+    stdin_add_newline: false
+    executable: /bin/sh
+  when: not ansible_check_mode and not _pbs_cluster_key_file.stat.exists
+  changed_when: true
+  no_log: true
+  delegate_to: "{{ pve_api_node }}"
+
+# Without --encryption-key, `pvesm add` deletes an existing key file and the storage would back
+# up unencrypted. pvesm reads the file's content; only its path is on the command line.
 # Proxmox logs in to PBS when the storage is added: the password is read from stdin (`--password`
 # without a value), never from the command line. The encryption key is written below.
 - name: Add storage {{ pbs_storage_id }}
@@ -169,6 +205,8 @@
       - "{{ _pbs_storage_want.username }}"
       - --fingerprint
       - "{{ _pbs_storage_want.fingerprint }}"
+      - --encryption-key
+      - /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
       - --password
     stdin: "{{ pbs_token_secret | default('') if ansible_check_mode else pbs_token_secret }}"
   when: _pbs_pve_storage.rc != 0
@@ -213,10 +251,11 @@
   when: not ansible_check_mode
   no_log: true
 
-# A stale secret (e.g. an older secrets file restored) must not replace a working one
+# A stale secret (e.g. an older secrets file restored) must not replace a working one. Checked in
+# the PBS container over loopback: the token never crosses the network to an unverified server.
 - name: Check the token secret against PBS before storing it
   ansible.builtin.uri:
-    url: https://{{ _pbs_storage_want.server }}:8007/api2/json/version
+    url: https://127.0.0.1:8007/api2/json/version
     headers:
       Authorization: PBSAPIToken={{ _pbs_token_id }}:{{ pbs_token_secret }}
     validate_certs: false
@@ -224,7 +263,6 @@
   register: _pbs_secret_check
   when: not ansible_check_mode and _pbs_pw_stale | bool
   no_log: true
-  delegate_to: "{{ pve_api_node }}"
 
 - name: Ensure the token secret in SOPS is valid
   ansible.builtin.assert:
@@ -248,21 +286,8 @@
   no_log: true
   delegate_to: "{{ pve_api_node }}"
 
-# Written once, never replaced (old backups need the old key)
-- name: Store the encryption key
-  ansible.builtin.shell:
-    cmd: umask 077 && cat > /etc/pve/priv/storage/{{ pbs_storage_id }}.enc
-    stdin: "{{ pbs_encryption_key }}"
-    stdin_add_newline: false
-    executable: /bin/sh
-  when: not ansible_check_mode and not _pbs_cluster_key_file.stat.exists
-  changed_when: true
-  no_log: true
-  delegate_to: "{{ pve_api_node }}"
-
-# The storage's encryption-key property makes Proxmox refuse to back up if the .enc file goes
-# missing (instead of silently writing unencrypted backups). pvesm reads the file's content;
-# only its path is on the command line.
+# Storages added before this role existed: the encryption-key property makes Proxmox refuse to
+# back up if the key file goes missing (instead of silently writing unencrypted backups)
 - name: Read the storage's encryption setting
   ansible.builtin.command: pvesh get /storage/{{ pbs_storage_id }} --output-format json
   register: _pbs_pve_storage_now

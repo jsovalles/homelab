@@ -73,7 +73,8 @@
   ansible.builtin.debug:
     msg: >-
       {{ inventory_hostname }} has {{ _lxc_mounts_extra }} – not in `mounts` (slots follow the list
-      order). Remove with `pct set {{ proxmox_vmid }} -delete <mpN>` if it is no longer needed.
+      order). Remove with `pct set {{ proxmox_vmid }} -delete <mpN>` if it is no longer needed
+      (protected guests: `--protection 0` first, then back to 1).
   vars:
     _lxc_mounts_extra: >-
       {{ _lxc_mounts_config.stdout_lines | select('match', '^mp[0-9]+:') | map('regex_replace', ':.*', '')
@@ -82,20 +83,41 @@
   changed_when: true
 
 # mp<index> follows the list order: the list in terraform.tfvars is the source of truth
-- name: Bind mounts (pct set)
-  ansible.builtin.command: >-
-    pct set {{ proxmox_vmid }} -mp{{ idx }}
-    {{ item.1.stdout }},mp={{ item.0.path }}{{ ',ro=1' if item.0.read_only | default(false) else '' }}
-  loop: "{{ lxc_mounts_list | zip(_lxc_mounts_mountpoints.results) | list }}"
-  loop_control:
-    index_var: idx
-    label: "mp{{ idx }}: {{ item.0.dataset }} -> {{ item.0.path }}"
-  when: >-
-    ('mp' ~ idx ~ ': ' ~ item.1.stdout ~ ',mp=' ~ item.0.path ~ (',ro=1' if item.0.read_only | default(false) else ''))
-    not in _lxc_mounts_config.stdout_lines
-  register: _lxc_mounts_set
-  changed_when: true
+- name: Mount points to add or change
+  ansible.builtin.set_fact:
+    _lxc_mounts_todo: >-
+      {%- set todo = [] -%}
+      {%- for m, mp in lxc_mounts_list | zip(_lxc_mounts_mountpoints.results) -%}
+      {%-   set want = 'mp' ~ loop.index0 ~ ': ' ~ mp.stdout ~ ',mp=' ~ m.path ~ (',ro=1' if m.read_only | default(false) else '') -%}
+      {%-   if want not in _lxc_mounts_config.stdout_lines -%}
+      {%-     set _ = todo.append({'slot': 'mp' ~ loop.index0, 'value': want.split(': ', 1)[1], 'dataset': m.dataset}) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ todo }}
+    # Proxmox refuses mount point changes on protected guests (protect_guests)
+    _lxc_mounts_protected: "{{ 'protection: 1' in _lxc_mounts_config.stdout_lines }}"
+
+- name: Bind mounts
+  when: _lxc_mounts_todo | length > 0
   delegate_to: "{{ proxmox_node }}"
+  block:
+    - name: Lift the protection flag for the change
+      ansible.builtin.command: pct set {{ proxmox_vmid }} --protection 0
+      when: _lxc_mounts_protected | bool
+      changed_when: true
+
+    - name: Bind mounts (pct set)
+      ansible.builtin.command: pct set {{ proxmox_vmid }} -{{ item.slot }} {{ item.value }}
+      loop: "{{ _lxc_mounts_todo }}"
+      loop_control:
+        label: "{{ item.slot }}: {{ item.dataset }}"
+      register: _lxc_mounts_set
+      changed_when: true
+  always:
+    - name: Restore the protection flag
+      ansible.builtin.command: pct set {{ proxmox_vmid }} --protection 1
+      when: _lxc_mounts_protected | bool
+      changed_when: true
 
 # A running container only sees new mount points after a restart
 - name: Restart the container to apply the mount points

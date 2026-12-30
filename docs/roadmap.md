@@ -25,6 +25,9 @@ Kubernetes-style scaling, along the lines of
       Waits for the own domain (DuckDNS is not reliable enough for certificates)
 - [x] OpenTofu verifies the Proxmox API certificate against the cluster CA (`insecure = false`)
 - [ ] Proxmox API certificate via ACME once the own domain exists (replaces the cluster-CA trust)
+- [ ] Traefik verifies the self-signed HTTPS backends (Proxmox nodes, PBS, router) instead of
+      `insecure_tls`: a `serversTransport` per backend with its certificate/CA as `rootCAs`
+      (cluster CA for the nodes, PBS `proxy.pem`) – today a LAN impersonator could capture logins
 - [ ] Off-host backups: PBS on the NAS (pve-02, `docs/nas.md`) – encrypted, 7/4/6 retention;
       switch `backup_job.storage` to `pbs` after the rollout. Real redundancy once `tank` is the
       WD Red mirror; an off-site copy (second PBS / cloud) later
