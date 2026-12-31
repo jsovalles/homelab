@@ -24,11 +24,13 @@ use `/dev/disk/by-id`.
 Three pools on the SATA bays, created by hand (destroying disks stays a manual step). Disks are
 found by ID (`ls -l /dev/disk/by-id/ | grep -v part`), so the bay a disk sits in does not matter.
 
-| Pool | Disks | Runs | Holds |
-|---|---|---|---|
-| `main` | WD Red Plus 4 TB ×2, mirror | 24/7 | PBS backups, important shares |
-| `cold` | Seagate 2 TB (`ST2000DM008`) | only for the nightly copy | second local copy of `main`'s important datasets |
-| `misc` | Seagate 1 TB laptop disk (`ST1000LM035`, SMR – slow sustained writes) | spins down when idle | occasional, re-creatable data |
+Target layout – **not all of it exists yet** (status column; the open parts are on the roadmap):
+
+| Pool | Disks | Runs | Holds | Status |
+|---|---|---|---|---|
+| `main` | WD Red Plus 4 TB ×2, mirror | 24/7 | PBS backups, important shares | **single disk – no redundancy** until the second Red is attached |
+| `cold` | Seagate 2 TB (`ST2000DM008`) | only for the nightly copy | second local copy of `main`'s important datasets | pool created; **nightly copy + spin-down planned** – no copy yet |
+| `misc` | Seagate 1 TB laptop disk (`ST1000LM035`, SMR – slow sustained writes) | spins down when idle | occasional, re-creatable data | **spin-down planned** – spins 24/7 for now |
 
 Same options for every pool:
 
@@ -48,7 +50,8 @@ collection relies on access times).
 until the second arrives. Then, without moving any data:
 
 1. SMART long test on the new disk: `smartctl -t long /dev/disk/by-id/<red2>` (~7 h), check
-   with `smartctl -a`.
+   with `smartctl -a /dev/disk/by-id/<red2>` (self-test log: "Completed without error"; no
+   reallocated, pending or uncorrectable sectors).
 2. `zpool attach main ata-WDC_WD40EFZZ-68CPAN0_WD-WXB2D76H9385 /dev/disk/by-id/<red2>`
 3. Wait until `zpool status main` shows the resilver finished – `main` is a 4 TB mirror.
 

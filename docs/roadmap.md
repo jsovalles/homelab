@@ -33,10 +33,14 @@ Kubernetes-style scaling, along the lines of
       WD Red mirror (`zpool attach` when the second disk arrives)
 - [ ] 3-2-1 for the NAS data:
       - `cold`: nightly job imports the pool, `zfs send` of `main`'s important datasets, exports
-        it and spins the disk down (offline most of the day)
+        it and spins the disk down. Exported is **not** offline: root on the NAS (or malware with
+        it) can re-import and overwrite it – it protects against disk failure and mistakes, not
+        ransomware
       - `misc`: spin down when idle
       - off-site to Backblaze B2, encrypted before upload: PBS sync to an S3 datastore (check
-        the PBS S3 support status first) and restic for the shares
+        the PBS S3 support status first) and restic for the shares. The ransomware-proof copy:
+        B2 object lock (immutable for N days) with a key that cannot delete – the NAS must not
+        be able to destroy it
       - optional ZFS native encryption for private shares (decide: key file at boot or passphrase)
 - [x] Image updates: every image pinned to version@digest, Renovate PRs (Watchtower removed)
 - [x] Service catalog (`group_vars/all/services.yml`): Traefik routes + firewall ports for any
