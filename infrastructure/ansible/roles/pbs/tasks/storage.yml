@@ -339,10 +339,11 @@
 # the PBS container over loopback: the token never crosses the network to an unverified server.
 - name: Check the token secret against PBS before storing it
   ansible.builtin.uri:
-    url: https://127.0.0.1:8007/api2/json/version
+    url: https://localhost:8007/api2/json/version
     headers:
       Authorization: PBSAPIToken={{ _pbs_token_id }}:{{ pbs_token_secret }}
-    validate_certs: false
+    # PBS's own self-signed certificate (valid for localhost) is the trust anchor
+    ca_path: /etc/proxmox-backup/proxy.pem
     status_code: [200, 401]
   register: _pbs_secret_check
   when: not ansible_check_mode and _pbs_pw_stale | bool
