@@ -65,6 +65,7 @@
 
       [Install]
       WantedBy=zfs-mount.service
+  register: _nas_storage_unit
   notify: Reload systemd
 
 - name: Enable the key unit
@@ -72,6 +73,8 @@
     name: zfs-load-file-keys.service
     enabled: true
     daemon_reload: true
+  # check mode cannot enable a unit it only pretended to install
+  when: not (ansible_check_mode and _nas_storage_unit is changed)
 
 # ---------------------------------------------------------------- snapshots
 - name: Snapshots
@@ -82,6 +85,7 @@
         name: sanoid
         state: present
         cache_valid_time: 3600
+      register: _nas_storage_sanoid_pkg
 
     - name: Sanoid configuration
       ansible.builtin.template:
@@ -94,3 +98,4 @@
         name: sanoid.timer
         enabled: true
         state: started
+      when: not (ansible_check_mode and _nas_storage_sanoid_pkg is changed)

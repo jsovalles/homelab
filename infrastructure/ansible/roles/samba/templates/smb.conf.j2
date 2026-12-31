@@ -11,7 +11,7 @@
    restrict anonymous = 2
    # LAN + VPN only (the container firewall enforces the same)
    hosts allow = 127.0.0.1 {{ samba_allowed_cidrs | join(' ') }}
-   hosts deny = 0.0.0.0/0
+   hosts deny = ALL
    # SMB on 445 only – no NetBIOS
    disable netbios = yes
    smb ports = 445

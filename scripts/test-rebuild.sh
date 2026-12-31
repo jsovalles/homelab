@@ -39,8 +39,8 @@ scope_from_files() {
       infrastructure/ansible/inventory/group_vars/docker_hosts/*|infrastructure/ansible/inventory/group_vars/docker_test.yml|\
       infrastructure/ansible/playbooks/04-*|infrastructure/ansible/playbooks/9[0-9]-*|\
       infrastructure/ansible/roles/docker/*|infrastructure/ansible/roles/traefik/*|\
-      infrastructure/ansible/roles/homelab_stack/*|\
-      infrastructure/ansible/roles/host_firewall/*)                          s[docker]=1 ;;
+      infrastructure/ansible/roles/homelab_stack/*)                          s[docker]=1 ;;
+      infrastructure/ansible/roles/host_firewall/*)                          s[docker]=1; s[samba]=1 ;;
       # routes (Docker VM) and the Hermes firewall both come from the catalog
       infrastructure/ansible/inventory/group_vars/all/services.yml)        s[docker]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/ssh_access/*|infrastructure/ansible/roles/console_access/*) s[docker]=1; s[hermes]=1 ;;
@@ -154,12 +154,13 @@ PY
   done
 }
 
+# $1: extra ansible-playbook arguments
 run_playbooks() {
   local entry pb limit
   for entry in "${playbooks[@]}"; do
     pb="${entry%%|*}"; limit=""
     [[ "$entry" == *"|"* ]] && limit="--limit ${entry#*|}"
-    make --no-print-directory -s ENV=test ARGS="$limit" ansible-run PLAYBOOK="playbooks/$pb"
+    make --no-print-directory -s ENV=test ARGS="$limit ${1:-}" ansible-run PLAYBOOK="playbooks/$pb"
   done
 }
 
@@ -191,7 +192,9 @@ log "Second run – checking idempotency"
 # Stream the run and keep a copy for the recap check. Not `tee /dev/stderr`: when stderr is a
 # file (make test > log 2>&1), tee reopens and truncates it, losing everything logged before.
 second_run_log="$(mktemp)"
-run_playbooks 2>&1 | tee "$second_run_log"
+# nas_storage only runs in check mode in tests (production storage): the first run validates it,
+# and its simulated changes would repeat here
+run_playbooks --skip-tags=nas_storage 2>&1 | tee "$second_run_log"
 out="$(<"$second_run_log")"
 rm -f -- "$second_run_log"
 recap="$(sed -n '/PLAY RECAP/,$p' <<<"$out")"

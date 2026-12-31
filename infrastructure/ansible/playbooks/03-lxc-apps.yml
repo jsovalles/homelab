@@ -26,9 +26,10 @@
       ansible.builtin.include_role:
         name: lxc_mounts
         apply:
-          tags: [lxc_mounts, pbs, samba]
+          tags: [lxc_mounts, "{{ lxc_app }}"]
       when: lxc_mounts | default([]) | length > 0 and _lxc_app_selected | bool
-      tags: [lxc_mounts, pbs, samba]
+      # always + per-host tags on the applied tasks: --skip-tags samba skips the Samba host only
+      tags: [always]
   roles:
     - role: base
       tags: [base]
@@ -41,4 +42,4 @@
         apply:
           tags: ["{{ lxc_app }}"]
       when: _lxc_app_selected | bool
-      tags: [gotify, pbs, samba]
+      tags: [always]
