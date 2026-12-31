@@ -32,15 +32,19 @@
     dest: /usr/local/sbin/zfs-load-file-keys
     mode: "0755"
     content: |
-      #!/bin/sh
-      # {{ ansible_managed }}
-      # Load the key of every encrypted dataset whose key is in a file and not loaded yet
-      zfs list -H -t filesystem -o name,keystatus,keylocation | while read -r ds status loc; do
+      #!/bin/bash
+      # Managed by Ansible (role nas_storage)
+      # Load the key of every encrypted dataset whose key is in a file and not loaded yet.
+      # Any failure exits non-zero: systemd shows the unlock as failed.
+      set -o pipefail
+      rc=0
+      list=$(zfs list -H -t filesystem -o name,keystatus,keylocation) || exit 1
+      while IFS=$'\t' read -r ds status loc; do
         if [ "$status" = unavailable ] && [ "${loc#file://}" != "$loc" ]; then
-          zfs load-key "$ds" || echo "zfs-load-file-keys: could not load the key of $ds" >&2
+          zfs load-key "$ds" || { echo "zfs-load-file-keys: could not load the key of $ds" >&2; rc=1; }
         fi
-      done
-      exit 0
+      done <<<"$list"
+      exit "$rc"
 
 - name: Boot unit loading file-based keys
   ansible.builtin.copy:

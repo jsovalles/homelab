@@ -10,9 +10,13 @@ The dataset is created and owned by the container's uid/gid as seen from the hos
 host id = 100000 + container id). A changed mount restarts the container. OpenTofu ignores
 `mount_point`/`device_passthrough` in `modules/lxc`.
 
+Safety: a dataset's parent (other than the pool) must already exist – it is never created
+implicitly, unencrypted. A mount with `encryption_root` (e.g. `main/secure`) only proceeds when
+that dataset is an unlocked encryption root, and an existing dataset must be encrypted by it.
+
 | Variable | Type | Description |
 |---|---|---|
-| `lxc_mounts_list` | list | Bind mounts: dataset, path (inside the container), uid, gid, optional read_only |
+| `lxc_mounts_list` | list | Bind mounts: dataset, path (inside the container), uid, gid, optional read_only, properties, encryption_root |
 | `lxc_mounts_id_offset` | int | Host id of container uid/gid 0 (unprivileged) |
 
 Defaults: `defaults/main.yml`.

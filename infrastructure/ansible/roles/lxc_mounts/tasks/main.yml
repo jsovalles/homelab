@@ -23,6 +23,52 @@
   loop_control:
     label: "{{ item.item }}"
 
+# Shares that must be encrypted name their encryption root: it has to be encrypted, its own root
+# and unlocked – also when `make lxc-apps` runs without `make pve-host` (role nas_storage) first
+- name: Read the encryption roots
+  ansible.builtin.command: zfs get -H -o value encryption,encryptionroot,keystatus {{ item }}
+  loop: "{{ lxc_mounts_list | selectattr('encryption_root', 'defined') | map(attribute='encryption_root') | select | unique | list }}"
+  register: _lxc_mounts_enc_roots
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Ensure the encryption roots are encrypted and unlocked
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout_lines[0] != 'off'
+      - item.stdout_lines[1] == item.item
+      - item.stdout_lines[2] == 'available'
+    fail_msg: >-
+      {{ item.item }} must be an unlocked encryption root on {{ proxmox_node }}
+      ({{ item.stdout_lines | default([]) | join(', ') or 'missing' }}) – run `make pve-host` (role nas_storage).
+    quiet: true
+  loop: "{{ _lxc_mounts_enc_roots.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Read the encryption root of existing encrypted-share datasets
+  ansible.builtin.command: zfs get -H -o value encryptionroot {{ item.dataset }}
+  loop: "{{ lxc_mounts_list | selectattr('encryption_root', 'defined') | selectattr('encryption_root') | list }}"
+  loop_control:
+    label: "{{ item.dataset }}"
+  register: _lxc_mounts_ds_enc
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Ensure existing datasets use their encryption root
+  ansible.builtin.assert:
+    that: item.rc != 0 or item.stdout == item.item.encryption_root
+    fail_msg: "{{ item.item.dataset }} exists but is not encrypted by {{ item.item.encryption_root }} ({{ item.stdout }})."
+    quiet: true
+  loop: "{{ _lxc_mounts_ds_enc.results }}"
+  loop_control:
+    label: "{{ item.item.dataset }}"
+
 - name: Datasets on the node
   community.general.zfs:
     name: "{{ item.dataset }}"

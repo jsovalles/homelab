@@ -101,8 +101,8 @@ lxcs = {
     # the data is in the datasets (snapshots + their own copies), not in the container
     backup = false
     mounts = [
-      { dataset = "main/secure/private", path = "/srv/samba/private", uid = 1000, gid = 1000 },
-      { dataset = "main/secure/family", path = "/srv/samba/family", uid = 1000, gid = 1000 },
+      { dataset = "main/secure/private", path = "/srv/samba/private", uid = 1000, gid = 1000, encryption_root = "main/secure" },
+      { dataset = "main/secure/family", path = "/srv/samba/family", uid = 1000, gid = 1000, encryption_root = "main/secure" },
       { dataset = "misc/media", path = "/srv/samba/media", uid = 1000, gid = 1000 },
       { dataset = "misc/scratch", path = "/srv/samba/scratch", uid = 1000, gid = 1000 },
     ]

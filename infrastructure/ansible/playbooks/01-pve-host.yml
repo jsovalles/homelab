@@ -56,7 +56,14 @@
     - role: pve_host
     - role: beszel_agent
       tags: [beszel_agent]
-    # NAS nodes only (host_vars): encrypted datasets + snapshots, before `make lxc-apps` mounts them
-    - role: nas_storage
+  tasks:
+    # NAS nodes only (host_vars): encrypted datasets + snapshots, before `make lxc-apps` mounts them.
+    # The test environment runs on the same real nodes: check mode only, never the real datasets.
+    - name: NAS storage
+      ansible.builtin.include_role:
+        name: nas_storage
+        apply:
+          tags: [nas_storage]
+          check_mode: "{{ ansible_check_mode or homelab_env | default('prod') != 'prod' }}"
       tags: [nas_storage]
       when: (nas_storage_encryption_roots | default([]) + nas_storage_snapshots | default([])) | length > 0

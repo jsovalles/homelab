@@ -32,6 +32,8 @@ locals {
         node_ips          = var.node_addresses
         # Node OpenTofu talks to: cluster-wide things (API user/token) are managed there only
         pve_api_node = var.api_node
+        # prod | test: roles that act on shared hosts (Proxmox nodes) stay read-only in tests
+        homelab_env = terraform.workspace == "default" ? "prod" : terraform.workspace
       }
       children = merge(
         # Storage/bridge per node: Phase 1 checks they exist before OpenTofu relies on them

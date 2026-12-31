@@ -1,5 +1,8 @@
 ---
-# Only the `make test` Samba container is in this group (envs/test.tfvars): its generated
-# password lives for the run only, never in the production SOPS file.
+# Only the `make test` Samba container is in this group (envs/test.tfvars). It never writes to
+# SOPS and never sees the production passwords: a fixed throwaway password for the disposable,
+# LAN-only test container keeps the second (idempotency) run stable.
 ansible_group_priority: 10
 samba_store_secrets: false
+samba_passwords:
+  jsovalles: test-samba-throwaway-password # gitleaks:allow

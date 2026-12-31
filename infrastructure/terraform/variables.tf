@@ -229,6 +229,8 @@ variable "lxcs" {
       read_only = optional(bool, false)
       # ZFS properties of the dataset, e.g. atime for PBS garbage collection
       properties = optional(map(string), {})
+      # Encrypted parent the dataset must live under (checked before it is created)
+      encryption_root = optional(string)
     })), [])
     ansible = optional(object({ groups = list(string), vars = optional(any, {}) }), { groups = [] })
   }))

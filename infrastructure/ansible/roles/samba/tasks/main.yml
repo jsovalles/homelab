@@ -61,16 +61,8 @@
     enabled: false
     state: stopped
 
-- name: Windows discovery only (no NetBIOS / LLMNR on other networks)
-  ansible.builtin.copy:
-    dest: /etc/default/wsdd2
-    mode: "0644"
-    content: |
-      # {{ ansible_managed }}
-      # -w WSD, -L LLMNR (\\{{ inventory_hostname }} by name); no NetBIOS (-N off)
-      WSDD2_PARAMS="-w -L"
-  notify: Restart wsdd2
-
+# wsdd2 without options answers WS-Discovery (Windows "Network") and LLMNR (\\samba by name).
+# Debian's unit reads no options file.
 - name: Services
   ansible.builtin.systemd_service:
     name: "{{ item }}"
