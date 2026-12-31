@@ -1,0 +1,8 @@
+---
+# Encryption roots: datasets created encrypted (aes-256-gcm, raw hex key) whose children inherit
+# the key. `key` is the hex key (64 characters, from SOPS); it is written to
+# /etc/zfs/keys/<dataset with / → _>.key and loaded at boot before the datasets are mounted.
+nas_storage_encryption_roots: []
+# Snapshot policies (sanoid): dataset, recursive, hourly/daily/monthly counts
+nas_storage_snapshots: []
+nas_storage_key_dir: /etc/zfs/keys

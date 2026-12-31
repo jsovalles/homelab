@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+{% for s in nas_storage_snapshots %}
+[{{ s.dataset }}]
+	use_template = homelab
+	recursive = {{ 'yes' if s.recursive | default(true) else 'no' }}
+	hourly = {{ s.hourly | default(24) }}
+	daily = {{ s.daily | default(14) }}
+	monthly = {{ s.monthly | default(0) }}
+	yearly = 0
+
+{% endfor %}
+[template_homelab]
+	autosnap = yes
+	autoprune = yes
+	frequently = 0

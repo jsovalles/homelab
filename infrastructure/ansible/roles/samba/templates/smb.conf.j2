@@ -1,0 +1,46 @@
+# {{ ansible_managed }}
+[global]
+   server role = standalone server
+   server string = {{ inventory_hostname }}
+   # SMB3 only, signed; encrypted when the client supports it
+   server min protocol = SMB3
+   server signing = mandatory
+   server smb encrypt = desired
+   # nobody without an account
+   map to guest = never
+   restrict anonymous = 2
+   # LAN + VPN only (the container firewall enforces the same)
+   hosts allow = 127.0.0.1 {{ samba_allowed_cidrs | join(' ') }}
+   hosts deny = 0.0.0.0/0
+   # SMB on 445 only – no NetBIOS
+   disable netbios = yes
+   smb ports = 445
+   # no printers
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+   disable spoolss = yes
+   logging = systemd
+   log level = 1
+   # files keep the owner of the bind-mounted dataset
+   create mask = 0640
+   directory mask = 0750
+{% for s in samba_shares %}
+
+[{{ s.name }}]
+   comment = {{ s.comment | default(s.name) }}
+   path = {{ s.path }}
+   valid users = {{ s.users | join(' ') }}
+   read only = no
+   browseable = yes
+{% if s.snapshots | default(false) %}
+   # sanoid snapshots (autosnap_<date>_<time>_<type>) as Windows "Previous Versions"
+   vfs objects = shadow_copy2
+   shadow:snapdir = .zfs/snapshot
+   shadow:sort = desc
+   shadow:snapprefix = ^autosnap
+   shadow:delimiter = _
+   shadow:format = _%Y-%m-%d_%H:%M:%S
+   shadow:localtime = yes
+{% endif %}
+{% endfor %}

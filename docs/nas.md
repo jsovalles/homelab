@@ -67,6 +67,53 @@ Each service gets its own dataset under `main`, bind-mounted into its LXC by Ans
 | Dataset | Container | Path inside |
 |---|---|---|
 | `main/pbs` | `pbs` (105, `.61`) | `/mnt/datastore/main` (owned by PBS's `backup` user) |
+| `main/secure/private` | `samba` (106, `.62`) | `/srv/samba/private` – encrypted |
+| `main/secure/family` | `samba` | `/srv/samba/family` – encrypted |
+| `misc/media` | `samba` | `/srv/samba/media` |
+| `misc/scratch` | `samba` | `/srv/samba/scratch` |
+
+## Encryption – `main/secure`
+
+`main/secure` is an encrypted parent (aes-256-gcm); the datasets under it inherit its key. Role
+`nas_storage` (`make pve-host`, settings in `host_vars/pve-02.yml`) writes the key from SOPS
+(`nas_secure_key`) to `/etc/zfs/keys/main_secure.key` (root only), creates the dataset and
+installs `zfs-load-file-keys.service`, which loads the key at boot before the datasets are
+mounted – the NAS restarts unattended. This protects disks that leave the house (warranty,
+a stolen disk), **not** a stolen NAS (the key is on its boot disk).
+
+**Without the key the data is gone.** It lives in SOPS and on pve-02's boot disk; keep an
+**offline copy** next to the age key and the PBS key:
+`sops -d --extract '["nas_secure_key"]' infrastructure/ansible/inventory/group_vars/all/secrets.sops.yaml`.
+`lxc_mounts` refuses to create a dataset whose parent is missing, so a share can never end up
+in an unencrypted `main/secure` created by accident.
+
+Snapshots: sanoid keeps hourly snapshots for 24 h and daily ones for 14 days of everything under
+`main/secure`; Windows shows them in *Properties → Previous Versions*.
+
+## Samba
+
+One account (`jsovalles`), four shares:
+
+| Share | Dataset | |
+|---|---|---|
+| `private` | `main/secure/private` | encrypted, snapshots |
+| `family` | `main/secure/family` | encrypted, snapshots (more accounts later) |
+| `media` | `misc/media` | Jellyfin reads it later (read-only bind mount) |
+| `scratch` | `misc/scratch` | temporary |
+
+Reachable from the LAN and the WireGuard VPN only; SMB3, signing required, no guest access.
+Connect with `\\samba\<share>` (Windows resolves the name through LLMNR and lists the server under
+*Network*) or `\\<samba IP>\<share>` (`.62`, see `site.sops.yaml`); Linux and Android
+(file manager → SMB / network share) use `smb://<samba IP>/<share>`. The password is generated into SOPS on the first run:
+`sops -d --extract '["samba_passwords"]["jsovalles"]' infrastructure/ansible/inventory/group_vars/all/secrets.sops.yaml`.
+
+### Rollout
+
+1. `make pve-host` – creates `main/secure` (encrypted), the boot unlock and the snapshots on pve-02.
+2. `make tf-apply` – creates the `samba` container.
+3. `make lxc-apps` – datasets + bind mounts, Samba, firewall; the password goes into SOPS:
+   commit `secrets.sops.yaml`.
+4. Save `nas_secure_key` offline (above).
 
 ## Proxmox Backup Server – rollout
 

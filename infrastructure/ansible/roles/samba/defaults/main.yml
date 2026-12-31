@@ -1,0 +1,20 @@
+---
+# Accounts: the uid/gid own the bind-mounted datasets (terraform.tfvars `mounts` uid/gid).
+# Passwords come from SOPS (samba_passwords.<name>) and are generated there when missing.
+samba_users:
+  - { name: jsovalles, uid: 1000 }
+
+# Shares; `path` must match a bind mount (terraform.tfvars `mounts[].path`). `snapshots: true`
+# shows the dataset's sanoid snapshots as Windows "Previous Versions".
+samba_shares:
+  - { name: private, path: /srv/samba/private, users: [jsovalles], snapshots: true, comment: "Private files" }
+  - { name: family, path: /srv/samba/family, users: [jsovalles], snapshots: true, comment: "Shared family files" }
+  - { name: media, path: /srv/samba/media, users: [jsovalles], snapshots: false, comment: "Movies, series, music" }
+  - { name: scratch, path: /srv/samba/scratch, users: [jsovalles], snapshots: false, comment: "Temporary files" }
+
+# Clients allowed (LAN + WireGuard), also enforced by the container firewall
+samba_allowed_cidrs: "{{ [lan_cidr] + (traefik_extra_allowed_cidrs | default([])) }}"
+
+# Production: generated passwords go to SOPS. The test container keeps them for the run only.
+samba_store_secrets: true
+samba_sops_file: "{{ inventory_dir }}/group_vars/all/secrets.sops.yaml"

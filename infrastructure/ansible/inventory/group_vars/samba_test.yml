@@ -1,0 +1,5 @@
+---
+# Only the `make test` Samba container is in this group (envs/test.tfvars): its generated
+# password lives for the run only, never in the production SOPS file.
+ansible_group_priority: 10
+samba_store_secrets: false

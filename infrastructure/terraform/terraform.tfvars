@@ -86,6 +86,27 @@ lxcs = {
     backup      = false
     mounts      = [{ dataset = "main/pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, properties = { atime = "on", relatime = "on" } }]
   }
+  # Samba shares on the NAS; private/family inherit the encryption of main/secure (make pve-host)
+  samba = {
+    ansible     = { groups = ["lxc_apps"], vars = { lxc_app = "samba" } }
+    node        = "pve-02"
+    vmid        = 106
+    template    = "debian-13"
+    cores       = 1
+    memory      = 512
+    swap        = 512
+    disk_size   = 4
+    tags        = ["nas"]
+    description = "Samba – shares on main/secure (encrypted) and misc"
+    # the data is in the datasets (snapshots + their own copies), not in the container
+    backup = false
+    mounts = [
+      { dataset = "main/secure/private", path = "/srv/samba/private", uid = 1000, gid = 1000 },
+      { dataset = "main/secure/family", path = "/srv/samba/family", uid = 1000, gid = 1000 },
+      { dataset = "misc/media", path = "/srv/samba/media", uid = 1000, gid = 1000 },
+      { dataset = "misc/scratch", path = "/srv/samba/scratch", uid = 1000, gid = 1000 },
+    ]
+  }
   gotify = {
     ansible   = { groups = ["lxc_apps"], vars = { lxc_app = "gotify" } }
     node      = "pve-01"

@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: nas_storage
+  author: homelab
+  description: "NAS storage on a Proxmox node: encrypted ZFS datasets (key from SOPS, unlocked at boot) and sanoid snapshots."
+  license: MIT
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions: [all]
+dependencies: []

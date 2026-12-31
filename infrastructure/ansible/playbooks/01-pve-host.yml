@@ -56,3 +56,7 @@
     - role: pve_host
     - role: beszel_agent
       tags: [beszel_agent]
+    # NAS nodes only (host_vars): encrypted datasets + snapshots, before `make lxc-apps` mounts them
+    - role: nas_storage
+      tags: [nas_storage]
+      when: (nas_storage_encryption_roots | default([]) + nas_storage_snapshots | default([])) | length > 0

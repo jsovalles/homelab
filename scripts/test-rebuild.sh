@@ -7,7 +7,7 @@
 # SCOPE (default: auto)
 #   auto     pick from the files changed in git (docs-only → nothing to test)
 #   all      everything (big changes, before a PR)
-#   docker | haos | lxc | gotify | pbs | hermes | host   only that part
+#   docker | haos | lxc | gotify | pbs | samba | hermes | host   only that part
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -47,6 +47,8 @@ scope_from_files() {
       infrastructure/ansible/roles/base/*)                                   s[docker]=1; s[lxc]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/gotify/*)                                 s[gotify]=1 ;;
       infrastructure/ansible/roles/pbs/*)                                    s[pbs]=1 ;;
+      infrastructure/ansible/roles/samba/*|infrastructure/ansible/inventory/group_vars/samba_test.yml) s[samba]=1 ;;
+      infrastructure/ansible/roles/nas_storage/*)                            s[host]=1 ;;
       infrastructure/ansible/roles/hermes/*|infrastructure/ansible/playbooks/05-*|\
       infrastructure/ansible/inventory/group_vars/hermes_hosts/*|\
       infrastructure/ansible/inventory/group_vars/hermes_test.yml)          s[hermes]=1 ;;
@@ -64,8 +66,8 @@ scope_from_files() {
       *)                                                                     echo all; return ;;
     esac
   done <<<"$files"
-  # lxc covers the gotify and pbs containers
-  if [[ -n "${s[lxc]:-}" ]]; then unset 's[gotify]' 's[pbs]'; fi
+  # lxc covers the gotify, pbs and samba containers
+  if [[ -n "${s[lxc]:-}" ]]; then unset 's[gotify]' 's[pbs]' 's[samba]'; fi
   [[ ${#s[@]} -eq 0 ]] && { echo none; return; }
   echo "${!s[@]}"
 }
@@ -92,6 +94,7 @@ for part in $SCOPE; do
     lxc)     targets+=('-target=module.lxc');                    playbooks+=("03-lxc-apps.yml") ;;
     gotify)  targets+=('-target=module.lxc["test-gotify"]');     playbooks+=("03-lxc-apps.yml|test-gotify") ;;
     pbs)     targets+=('-target=module.lxc["test-pbs"]');        playbooks+=("03-lxc-apps.yml|test-pbs") ;;
+    samba)   targets+=('-target=module.lxc["test-samba"]');      playbooks+=("03-lxc-apps.yml|test-samba") ;;
     hermes)  targets+=('-target=module.cloud_vm["test-hermes"]'); playbooks+=("05-hermes.yml") ;;
     host)    playbooks+=("01-pve-host.yml") ;;
     *) echo "unknown SCOPE part: $part" >&2; exit 2 ;;

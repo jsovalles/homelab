@@ -21,9 +21,9 @@
       ansible.builtin.include_role:
         name: lxc_mounts
         apply:
-          tags: [lxc_mounts, pbs]
+          tags: [lxc_mounts, pbs, samba]
       when: lxc_mounts | default([]) | length > 0
-      tags: [lxc_mounts, pbs]
+      tags: [lxc_mounts, pbs, samba]
   roles:
     - role: base
       tags: [base]
@@ -35,4 +35,4 @@
         name: "{{ lxc_app }}"
         apply:
           tags: ["{{ lxc_app }}"]
-      tags: [gotify, pbs]
+      tags: [gotify, pbs, samba]

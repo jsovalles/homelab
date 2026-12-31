@@ -57,6 +57,25 @@ lxcs = {
     backup    = false
     mounts    = [{ dataset = "main/test-pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, properties = { atime = "on", relatime = "on" } }]
   }
+  # flat test-* datasets (unencrypted): cleaned up by test-rebuild.sh
+  test-samba = {
+    ansible   = { groups = ["lxc_apps", "samba_test"], vars = { lxc_app = "samba" } }
+    node      = "pve-02"
+    vmid      = 9108
+    template  = "debian-13"
+    cores     = 1
+    memory    = 512
+    swap      = 512
+    disk_size = 4
+    tags      = ["test"]
+    backup    = false
+    mounts = [
+      { dataset = "main/test-samba-private", path = "/srv/samba/private", uid = 1000, gid = 1000 },
+      { dataset = "main/test-samba-family", path = "/srv/samba/family", uid = 1000, gid = 1000 },
+      { dataset = "misc/test-samba-media", path = "/srv/samba/media", uid = 1000, gid = 1000 },
+      { dataset = "misc/test-samba-scratch", path = "/srv/samba/scratch", uid = 1000, gid = 1000 },
+    ]
+  }
   test-gotify = {
     ansible   = { groups = ["lxc_apps"], vars = { lxc_app = "gotify" } }
     node      = "pve-01"

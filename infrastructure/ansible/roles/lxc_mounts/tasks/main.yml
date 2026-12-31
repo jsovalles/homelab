@@ -1,5 +1,28 @@
 ---
 # Runs from the container's play; every task acts on its Proxmox node (proxmox_node, pct/zfs).
+# A missing parent would be created implicitly – unencrypted, even where an encryption root was
+# meant to be (e.g. main/secure, role nas_storage). Parents other than the pool must exist.
+- name: Read the parent datasets
+  ansible.builtin.command: zfs list -H -o name {{ item }}
+  loop: "{{ lxc_mounts_list | map(attribute='dataset') | select('search', '/.*/') | map('regex_replace', '/[^/]+$', '') | unique | list }}"
+  register: _lxc_mounts_parents
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Ensure the parent datasets exist
+  ansible.builtin.assert:
+    that: item.rc == 0
+    fail_msg: >-
+      Parent dataset {{ item.item }} does not exist on {{ proxmox_node }}. It is not created here
+      (it would be unencrypted): create it first – encryption roots come from `make pve-host`
+      (role nas_storage).
+    quiet: true
+  loop: "{{ _lxc_mounts_parents.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
 - name: Datasets on the node
   community.general.zfs:
     name: "{{ item.dataset }}"

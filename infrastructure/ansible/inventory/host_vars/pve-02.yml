@@ -4,3 +4,10 @@
 pve_host_zfs_arc_max_mib: 3072
 pve_host_bridge_port: nic1 # 10 GbE (nic0 = 2.5 GbE, unused)
 pve_host_wol_interface: nic1
+
+# Encrypted parent of the important shares (key from SOPS, unlocked at boot) + its snapshots.
+# The Samba shares (main/secure/private, main/secure/family) inherit the key.
+nas_storage_encryption_roots:
+  - { dataset: main/secure, key: "{{ nas_secure_key }}" }
+nas_storage_snapshots:
+  - { dataset: main/secure, recursive: true, hourly: 24, daily: 14 }
