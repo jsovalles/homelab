@@ -160,13 +160,20 @@
 
 # Storage config and key file both gone (cluster rebuilt): the SOPS key is the only one left. The
 # manifest of every encrypted backup records its key's fingerprint – the newest must match.
-- name: Read the key fingerprint of the newest backup
+# Newest first, the first manifest that names a key (unencrypted snapshots have none). Any error –
+# e.g. an unreadable datastore – fails the task: it must never look like "no encrypted backups".
+- name: Read the key fingerprint of the newest encrypted backup
   ansible.builtin.shell:
-    cmd: >-
-      set -o pipefail;
-      m=$(find {{ pbs_datastore_path | quote }} -name .chunks -prune -o -name index.json.blob -print
-      | awk -F/ '{ print $(NF-1) "\t" $0 }' | sort | tail -n 1 | cut -f 2);
-      [ -z "$m" ] || proxmox-backup-debug inspect file "$m" --decode -
+    cmd: |
+      set -euo pipefail
+      list=$(find {{ pbs_datastore_path | quote }} -name .chunks -prune -o -name index.json.blob -print \
+        | awk -F/ '{ print $(NF-1) "\t" $0 }' | sort -r | cut -f 2)
+      while IFS= read -r m; do
+        [ -n "$m" ] || continue
+        manifest=$(proxmox-backup-debug inspect file "$m" --decode -)
+        fp=$(grep -o '"key-fingerprint": *"[^"]*"' <<<"$manifest" | head -n 1 || true)
+        if [ -n "$fp" ]; then echo "$fp"; break; fi
+      done <<<"$list"
     executable: /bin/bash
   register: _pbs_newest_manifest
   changed_when: false
@@ -181,7 +188,7 @@
   ansible.builtin.assert:
     that: _pbs_backup_key_fp | length == 0 or _pbs_backup_key_fp == ((pbs_encryption_key | from_json).fingerprint | lower) or pbs_allow_new_key | bool
     fail_msg: >-
-      The newest backup in the datastore was encrypted with key {{ _pbs_backup_key_fp }}, but
+      The newest encrypted backup in the datastore uses key {{ _pbs_backup_key_fp }}, but
       pbs_encryption_key in SOPS is {{ (pbs_encryption_key | from_json).fingerprint }} – it could not
       restore them. Put the original key into SOPS. Only if those backups are no longer needed:
       re-run with -e pbs_allow_new_key=true.
@@ -370,7 +377,8 @@
   register: _pbs_pve_storage_now
   changed_when: false
   check_mode: false
-  failed_when: false
+  # in a real run the storage exists by now: an error must not skip the key registration
+  failed_when: _pbs_pve_storage_now.rc != 0 and not ansible_check_mode
   delegate_to: "{{ pve_api_node }}"
 
 - name: Register the key with the storage
