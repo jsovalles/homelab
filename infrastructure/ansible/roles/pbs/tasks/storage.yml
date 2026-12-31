@@ -158,6 +158,39 @@
     quiet: true
   when: _pbs_existing_backups.stdout is defined
 
+# Storage config and key file both gone (cluster rebuilt): the SOPS key is the only one left. The
+# manifest of every encrypted backup records its key's fingerprint – the newest must match.
+- name: Read the key fingerprint of the newest backup
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      m=$(find {{ pbs_datastore_path | quote }} -name .chunks -prune -o -name index.json.blob -print
+      | awk -F/ '{ print $(NF-1) "\t" $0 }' | sort | tail -n 1 | cut -f 2);
+      [ -z "$m" ] || proxmox-backup-debug inspect file "$m" --decode -
+    executable: /bin/bash
+  register: _pbs_newest_manifest
+  changed_when: false
+  check_mode: false
+  when:
+    - (pbs_encryption_key | default('')) | length > 0
+    - not _pbs_cluster_key_file.stat.exists
+    - not _pbs_storage_encrypted | bool
+    - not ansible_check_mode
+
+- name: Ensure the SOPS key can restore the existing backups
+  ansible.builtin.assert:
+    that: _pbs_backup_key_fp | length == 0 or _pbs_backup_key_fp == ((pbs_encryption_key | from_json).fingerprint | lower) or pbs_allow_new_key | bool
+    fail_msg: >-
+      The newest backup in the datastore was encrypted with key {{ _pbs_backup_key_fp }}, but
+      pbs_encryption_key in SOPS is {{ (pbs_encryption_key | from_json).fingerprint }} – it could not
+      restore them. Put the original key into SOPS. Only if those backups are no longer needed:
+      re-run with -e pbs_allow_new_key=true.
+    quiet: true
+  vars:
+    _pbs_backup_key_fp: >-
+      {{ ((_pbs_newest_manifest.stdout | regex_findall('"key-fingerprint": *"([0-9a-fA-F:]+)"')) + ['']) | first | lower }}
+  when: _pbs_newest_manifest is not skipped
+
 # Decided up front: a block's condition is re-evaluated for every task in it (including
 # `always`), and the last task sets pbs_encryption_key
 - name: Generate a key only for a new storage (a key in use is never replaced)

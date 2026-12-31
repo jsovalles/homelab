@@ -273,4 +273,13 @@ variable "backup_job" {
     keep_monthly = optional(number)
   })
   default = null
+
+  # Without a keep_* value the job falls back to the storage's retention – the PBS storage has
+  # none, so backups would pile up
+  validation {
+    condition = var.backup_job == null || anytrue([
+      for k in ["keep_last", "keep_daily", "keep_weekly", "keep_monthly"] : try(var.backup_job[k], null) != null
+    ])
+    error_message = "backup_job needs at least one keep_* retention value."
+  }
 }
