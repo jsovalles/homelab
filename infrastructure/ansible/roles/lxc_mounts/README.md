@@ -5,7 +5,7 @@ bind mounts (and device passthrough), so this role runs on the container's Proxm
 delegated to `proxmox_node`) from the container's play in `03-lxc-apps.yml`, before its app role.
 
 Per container in `terraform.tfvars` (`mounts`), in mount order (`mp0`, `mp1`…):
-`{ dataset = "tank/pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, read_only = false }`.
+`{ dataset = "main/pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, read_only = false }`.
 The dataset is created and owned by the container's uid/gid as seen from the host (unprivileged:
 host id = 100000 + container id). A changed mount restarts the container. OpenTofu ignores
 `mount_point`/`device_passthrough` in `modules/lxc`.

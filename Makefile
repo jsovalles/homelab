@@ -70,7 +70,7 @@ inventory: ## Render infrastructure/ansible/inventory/$(ENV).yml from the OpenTo
 haos: ## Phase 3 – wait until Home Assistant answers
 	$(ANSIBLE) playbooks/02-haos.yml
 
-lxc-apps: ## Phase 3 – apps in the LXCs (Gotify, PBS + its tank bind mount and cluster storage)
+lxc-apps: ## Phase 3 – apps in the LXCs (Gotify, PBS + its main-pool bind mount and cluster storage)
 	$(ANSIBLE) playbooks/03-lxc-apps.yml
 
 docker-host: ## Phase 4 – docker + docker/ stack, .env from SOPS

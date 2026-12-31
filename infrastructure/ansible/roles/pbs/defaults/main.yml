@@ -1,7 +1,7 @@
 ---
 # Proxmox Backup Server inside an LXC (repo: pbs-no-subscription for the container's Debian release).
 pbs_datastore: main
-# Bind mount of the tank dataset (lxc_mounts); owned by the container's backup user (34:34)
+# Bind mount of the main/pbs dataset (lxc_mounts); owned by the container's backup user (34:34)
 pbs_datastore_path: /mnt/datastore/main
 pbs_gc_schedule: daily
 pbs_verify_schedule: "sat 03:00"

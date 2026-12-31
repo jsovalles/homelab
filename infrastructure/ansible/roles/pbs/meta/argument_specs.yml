@@ -4,7 +4,7 @@ argument_specs:
     short_description: "Proxmox Backup Server in an LXC: datastore, least-privilege token (SOPS), cluster storage with encryption."
     options:
       pbs_datastore: {type: str, description: "Datastore name"}
-      pbs_datastore_path: {type: path, description: "Datastore path (bind mount from tank)"}
+      pbs_datastore_path: {type: path, description: "Datastore path (bind mount from the main pool)"}
       pbs_gc_schedule: {type: str, description: "Garbage collection schedule"}
       pbs_verify_schedule: {type: str, description: "Verify job schedule"}
       pbs_verify_outdated_after: {type: int, description: "Days after which a verified backup is checked again"}

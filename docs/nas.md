@@ -11,7 +11,7 @@ non-critical guests. Critical guests (HAOS, Docker VM) stay on pve-01.
 | 16 GB DDR5 | ZFS cache 3 GB (`host_vars/pve-02.yml`), the rest for guests |
 | NVMe WD Red SN700 500 GB | Proxmox (ZFS `rpool`, `local-zfs`) |
 | NVMe AirDisk 128 GB | UGOS (stock OS) – left untouched; can return the NAS to stock |
-| SATA bays | Data pool `tank` |
+| SATA bays | Pools `main` (mirror), `cold`, `misc` – see below |
 | `nic1` (10 GbE, Aquantia) | Connected – `vmbr0`, Wake-on-LAN (runs at 1 Gb/s: switch) |
 | `nic0` (2.5 GbE, Intel) | Unused |
 
@@ -19,43 +19,51 @@ BIOS: hardware watchdog **off** (it reboots the NAS when UGOS does not check in)
 boot entry **"UEFI OS"** (the Proxmox disk) first. NVMe device names swap between boots – always
 use `/dev/disk/by-id`.
 
-## Pool `tank`
+## Pools
 
-Created by hand (destroying disks stays a manual step):
+Three pools on the SATA bays, created by hand (destroying disks stays a manual step). Disks are
+found by ID (`ls -l /dev/disk/by-id/ | grep -v part`), so the bay a disk sits in does not matter.
+
+| Pool | Disks | Runs | Holds |
+|---|---|---|---|
+| `main` | WD Red Plus 4 TB ×2, mirror | 24/7 | PBS backups, important shares |
+| `cold` | Seagate 2 TB (`ST2000DM008`) | only for the nightly copy | second local copy of `main`'s important datasets |
+| `misc` | Seagate 1 TB laptop disk (`ST1000LM035`, SMR – slow sustained writes) | spins down when idle | occasional, re-creatable data |
+
+Same options for every pool:
 
 ```sh
 zpool create -o ashift=12 -o autoexpand=on \
   -O compression=lz4 -O atime=off -O xattr=sa -O acltype=posixacl -O dnodesize=auto \
-  -O mountpoint=/tank tank /dev/disk/by-id/<disk>
+  -O mountpoint=/<pool> <pool> /dev/disk/by-id/<disk>
 ```
 
 `atime=off` is the pool default; datasets that need it set their own properties through
 `mounts[].properties` in `terraform.tfvars` (PBS: `atime=on`, `relatime=on` – its garbage
 collection relies on access times).
 
-Today: one 2 TB test disk (`ata-ST2000DM008-2FR102_ZFL07GTB`) – **no redundancy**, test data only.
+### `main`: one disk now, mirror later
 
-### Moving to the two WD Red Plus 4 TB (mirror)
+`main` starts on the first WD Red (`ata-WDC_WD40EFZZ-68CPAN0_WD-WXB2D76H9385`) – **no redundancy**
+until the second arrives. Then, without moving any data:
 
-1. Put both disks in; find their IDs: `ls -l /dev/disk/by-id/ | grep -v part`
-2. Replace the test disk with the first Red (data and the pool name are kept):
-   `zpool replace tank ata-ST2000DM008-2FR102_ZFL07GTB /dev/disk/by-id/<red1>`
-3. Wait until `zpool status tank` shows the resilver finished.
-4. Make it a mirror: `zpool attach tank /dev/disk/by-id/<red1> /dev/disk/by-id/<red2>`
-5. After the second resilver the pool is a 4 TB mirror (`autoexpand=on`); remove the test disk.
+1. SMART long test on the new disk: `smartctl -t long /dev/disk/by-id/<red2>` (~7 h), check
+   with `smartctl -a`.
+2. `zpool attach main ata-WDC_WD40EFZZ-68CPAN0_WD-WXB2D76H9385 /dev/disk/by-id/<red2>`
+3. Wait until `zpool status main` shows the resilver finished – `main` is a 4 TB mirror.
 
 A mirror protects against a failed disk, not against deletion or ransomware: back up what
-matters (PBS for guests; shares need their own copy).
+matters (PBS for guests, `cold` + off-site for shares – see the roadmap).
 
 ## Datasets and services
 
-Each service gets its own dataset under `tank`, bind-mounted into its LXC by Ansible
+Each service gets its own dataset under `main`, bind-mounted into its LXC by Ansible
 (`terraform.tfvars` → `mounts`, role `lxc_mounts`): OpenTofu creates the container, but only
-`root@pam` may add bind mounts. `make test` uses `tank/test-*` datasets and removes them afterwards.
+`root@pam` may add bind mounts. `make test` uses `main/test-*` datasets and removes them afterwards.
 
 | Dataset | Container | Path inside |
 |---|---|---|
-| `tank/pbs` | `pbs` (105, `.61`) | `/mnt/datastore/main` (owned by PBS's `backup` user) |
+| `main/pbs` | `pbs` (105, `.61`) | `/mnt/datastore/main` (owned by PBS's `backup` user) |
 
 ## Proxmox Backup Server – rollout
 
@@ -73,5 +81,5 @@ Each service gets its own dataset under `tank`, bind-mounted into its LXC by Ans
 restored – not even by PBS. It lives only in SOPS (readable with the age key) and in pve-01's
 `/etc/pve/priv/storage/pbs.enc`. Keep an **offline copy**: print it or store it next to the age-key
 backup (`sops -d --extract '["pbs_encryption_key"]' infrastructure/ansible/inventory/group_vars/all/secrets.sops.yaml`).
-While `tank` is a single test disk the backups have no redundancy. The controller needs
+While `main` is a single disk the backups have no redundancy. The controller needs
 `proxmox-backup-client` (part of Proxmox VE) to create the key.
