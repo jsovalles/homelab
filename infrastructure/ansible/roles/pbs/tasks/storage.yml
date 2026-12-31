@@ -135,8 +135,12 @@
 # could not restore them
 - name: Look for existing backups in the datastore
   ansible.builtin.command:
-    # every namespace level (PBS allows 7); .chunks holds only data chunks
-    argv: [find, "{{ pbs_datastore_path }}", -mindepth, 1, -name, .chunks, -prune, -o, (, -name, "*.didx", -o, -name, "*.fidx", ), -print, -quit]
+    # every namespace level (PBS allows 7); .chunks holds only data chunks. Every snapshot has a
+    # manifest (index.json.blob) – also config-only ones without .didx/.fidx
+    argv: >-
+      {{ ['find', pbs_datastore_path, '-mindepth', '1', '-name', '.chunks', '-prune', '-o',
+          '(', '-name', 'index.json.blob', '-o', '-name', '*.didx', '-o', '-name', '*.fidx', ')',
+          '-print', '-quit'] }}
   register: _pbs_existing_backups
   changed_when: false
   check_mode: false
