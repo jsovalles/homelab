@@ -23,3 +23,5 @@ pbs_allow_new_key: false
 pbs_register_storage: true
 pbs_storage_id: pbs
 pbs_sops_file: "{{ inventory_dir }}/group_vars/all/secrets.sops.yaml"
+# Hide the "No valid subscription" dialog in the web UI (same patch as role pve_host)
+pbs_remove_subscription_nag: true

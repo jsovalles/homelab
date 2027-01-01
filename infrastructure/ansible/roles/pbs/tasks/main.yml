@@ -33,6 +33,22 @@
   register: _pbs_repo
   notify: Update the package lists
 
+# The package ships an enabled enterprise repository: without a subscription every apt update
+# then fails (401). Written before the install, as a disabled deb822 file that upgrades keep.
+- name: Disable the PBS enterprise repository
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/pbs-enterprise.sources
+    mode: "0644"
+    content: |
+      # Managed by Ansible – no subscription
+      Types: deb
+      URIs: https://enterprise.proxmox.com/debian/pbs
+      Suites: {{ ansible_facts.distribution_release }}
+      Components: pbs-enterprise
+      Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+      Enabled: no
+  notify: Update the package lists
+
 - name: Apply a new repository before installing
   ansible.builtin.meta: flush_handlers
 
@@ -41,6 +57,9 @@
   ansible.builtin.apt:
     name: proxmox-backup-server
   when: not (ansible_check_mode and _pbs_repo is changed)
+
+- name: Subscription dialog
+  ansible.builtin.import_tasks: nag.yml
 
 # ---------------------------------------------------------------- datastore
 - name: Read the datastores

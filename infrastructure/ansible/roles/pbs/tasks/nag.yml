@@ -1,0 +1,45 @@
+---
+# Same patch as role pve_host: PBS uses the same widget toolkit. An apt hook re-applies it after
+# every upgrade of proxmox-widget-toolkit.
+- name: Install the patch script
+  ansible.builtin.copy:
+    dest: /usr/local/bin/pbs-remove-nag.sh
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (role pbs) – idempotent: only patches an unpatched file
+      WEB_JS=/usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js
+      if [ -s "$WEB_JS" ] && ! grep -q NoMoreNagging "$WEB_JS"; then
+          sed -i -e "/data\.status/ s/!//" -e "/data\.status/ s/active/NoMoreNagging/" "$WEB_JS"
+      fi
+  when: pbs_remove_subscription_nag
+
+- name: Re-apply after every apt run
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/no-nag-script
+    mode: "0644"
+    content: |
+      // Managed by Ansible (role pbs)
+      DPkg::Post-Invoke { "/usr/local/bin/pbs-remove-nag.sh"; };
+  when: pbs_remove_subscription_nag
+
+- name: Check whether the UI is patched
+  ansible.builtin.command: grep -q NoMoreNagging /usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js
+  register: _pbs_nag
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: pbs_remove_subscription_nag
+
+- name: Patch the UI now
+  ansible.builtin.command: /usr/local/bin/pbs-remove-nag.sh
+  when: pbs_remove_subscription_nag and _pbs_nag.rc != 0 and not ansible_check_mode
+  changed_when: true
+  notify: Restart proxmox-backup-proxy
+
+- name: Remove the patch hook when the option is off
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: [/etc/apt/apt.conf.d/no-nag-script, /usr/local/bin/pbs-remove-nag.sh]
+  when: not pbs_remove_subscription_nag
