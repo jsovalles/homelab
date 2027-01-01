@@ -1,0 +1,5 @@
+---
+# A just-added repository needs a fresh package list, however recent the cache is
+- name: Update the package lists
+  ansible.builtin.apt:
+    update_cache: true

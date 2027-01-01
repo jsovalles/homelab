@@ -25,8 +25,23 @@ Kubernetes-style scaling, along the lines of
       Waits for the own domain (DuckDNS is not reliable enough for certificates)
 - [x] OpenTofu verifies the Proxmox API certificate against the cluster CA (`insecure = false`)
 - [ ] Proxmox API certificate via ACME once the own domain exists (replaces the cluster-CA trust)
-- [ ] Off-host backups: point `backup_job.storage` at the future NAS node (Proxmox on the NAS,
-      NFS/PBS). Until then backups live on the same disk as the guests
+- [ ] Traefik verifies the self-signed HTTPS backends (Proxmox nodes, PBS, router) instead of
+      `insecure_tls`: a `serversTransport` per backend with its certificate/CA as `rootCAs`
+      (cluster CA for the nodes, PBS `proxy.pem`) – today a LAN impersonator could capture logins
+- [ ] Off-host backups: PBS on the NAS (pve-02, `docs/nas.md`) – encrypted, 7/4/6 retention;
+      switch `backup_job.storage` to `pbs` after the rollout. Real redundancy once `main` is the
+      WD Red mirror (`zpool attach` when the second disk arrives)
+- [ ] 3-2-1 for the NAS data:
+      - `cold`: nightly job imports the pool, `zfs send` of `main`'s important datasets, exports
+        it and spins the disk down. Exported is **not** offline: root on the NAS (or malware with
+        it) can re-import and overwrite it – it protects against disk failure and mistakes, not
+        ransomware
+      - `misc`: spin down when idle
+      - off-site to Backblaze B2, encrypted before upload: PBS sync to an S3 datastore (check
+        the PBS S3 support status first) and restic for the shares. The ransomware-proof copy:
+        B2 object lock (immutable for N days) with a key that cannot delete – the NAS must not
+        be able to destroy it
+      - optional ZFS native encryption for private shares (decide: key file at boot or passphrase)
 - [x] Image updates: every image pinned to version@digest, Renovate PRs (Watchtower removed)
 - [x] Service catalog (`group_vars/all/services.yml`): Traefik routes + firewall ports for any
       host and every Proxmox node; MySpeed moved into the Docker stack (LXC removed)
