@@ -41,6 +41,8 @@
    shadow:snapprefix = ^autosnap
    shadow:delimiter = _
    shadow:format = _%Y-%m-%d_%H:%M:%S
-   shadow:localtime = yes
+   # sanoid names snapshots in UTC (TZ=UTC in Debian's sanoid.service); localtime = yes would
+   # shift every version and break opening them (NT_STATUS_NO_MEMORY)
+   shadow:localtime = no
 {% endif %}
 {% endfor %}
