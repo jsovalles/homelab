@@ -78,3 +78,5 @@ make tf-plan             # must only create: guests, images, backup job
 
 Only do this when the old guests are really gone – on a live host it makes OpenTofu lose track
 of running guests (re-adopt them with `adopt_existing_guests = true` instead).
+This removes the guests of **every** node: only use it when no node survived. With pve-02 still
+running (PBS, Samba), it would forget those guests too – see the roadmap (pve-01 reinstall runbook).

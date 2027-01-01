@@ -221,6 +221,11 @@ Branch → `make lint` → `make test` → PR → merge: see [CONTRIBUTING.md](C
 
 Step-by-step for a new or reinstalled node (incl. what to save first): **[docs/new-node.md](docs/new-node.md)**.
 
+The example below (and new-node.md's state reset) is for rebuilding **everything** from scratch,
+with no surviving node. While pve-02 keeps running, reinstalling pve-01 has no tested procedure
+yet – a full state reset would forget pve-02's guests. See the PBS restore notes in
+[docs/nas.md](docs/nas.md) and the roadmap. A reinstalled pve-02 is covered in docs/nas.md.
+
 ```bash
 # fresh Proxmox install with the same IP (<lan>.4) and hostname pve-01
 apt install -y git make && git clone https://github.com/<you>/<this-repo> /root/homelab && cd /root/homelab
