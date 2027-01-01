@@ -71,7 +71,7 @@ cloud_vms = {
 }
 
 lxcs = {
-  # Proxmox Backup Server on the NAS; datastore = bind mount of tank/pbs (Ansible, lxc_mounts)
+  # Proxmox Backup Server on the NAS; datastore = bind mount of main/pbs (Ansible, lxc_mounts)
   pbs = {
     ansible     = { groups = ["lxc_apps"], vars = { lxc_app = "pbs" } }
     node        = "pve-02"
@@ -82,9 +82,9 @@ lxcs = {
     swap        = 512
     disk_size   = 8
     tags        = ["backup"]
-    description = "Proxmox Backup Server – datastore on tank/pbs"
+    description = "Proxmox Backup Server – datastore on main/pbs"
     backup      = false
-    mounts      = [{ dataset = "tank/pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, properties = { atime = "on", relatime = "on" } }]
+    mounts      = [{ dataset = "main/pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, properties = { atime = "on", relatime = "on" } }]
   }
   gotify = {
     ansible   = { groups = ["lxc_apps"], vars = { lxc_app = "gotify" } }

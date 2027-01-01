@@ -55,7 +55,7 @@ lxcs = {
     disk_size = 4
     tags      = ["test"]
     backup    = false
-    mounts    = [{ dataset = "tank/test-pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, properties = { atime = "on", relatime = "on" } }]
+    mounts    = [{ dataset = "main/test-pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, properties = { atime = "on", relatime = "on" } }]
   }
   test-gotify = {
     ansible   = { groups = ["lxc_apps"], vars = { lxc_app = "gotify" } }

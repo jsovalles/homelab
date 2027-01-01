@@ -143,7 +143,7 @@ for group in inv["all"]["children"].values():
             if "/" in ds and ds.split("/", 1)[1].startswith("test-"):
                 print(nodes[host["proxmox_node"]], ds)
 PY
-)" || { log "WARNING: could not read test datasets from $inv – check tank/test-* by hand"; return 0; }
+)" || { log "WARNING: could not read test datasets from $inv – check <pool>/test-* by hand"; return 0; }
   sort -u <<<"$list" | while read -r ip dataset; do
     [[ -n "$dataset" ]] || continue
     log "Removing test dataset $dataset on $ip"

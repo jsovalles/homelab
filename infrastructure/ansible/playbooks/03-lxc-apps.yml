@@ -15,7 +15,7 @@
         that: ansible_distribution == 'Debian' and ansible_distribution_major_version | int >= 12
         fail_msg: "{{ inventory_hostname }}: expected Debian 12+, got {{ ansible_distribution }} {{ ansible_distribution_version }}"
         quiet: true
-    # tank datasets bind-mounted into the container (root-only, so on its node) – before the app
+    # ZFS datasets bind-mounted into the container (root-only, so on its node) – before the app
     # role, which expects them
     - name: Bind mounts from the container's node
       ansible.builtin.include_role:

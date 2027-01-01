@@ -3,7 +3,7 @@
 Proxmox Backup Server in an LXC (`make lxc-apps`, VMID 105 on pve-02):
 
 - installs `proxmox-backup-server` from the no-subscription repository (signing key copied from the
-  Proxmox node), datastore `main` on the `tank/pbs` bind mount (`lxc_mounts`), daily garbage
+  Proxmox node), datastore `main` on the `main/pbs` bind mount (`lxc_mounts`), daily garbage
   collection and a weekly verify job; a rebuilt container re-uses the existing datastore;
 - user `pve@pbs` with token `homelab`, both with `DatastorePowerUser` (backup + prune for the retention) on the datastore only; the token
   secret goes to SOPS (`pbs_token_secret`) – a token without its secret in SOPS is recreated;
@@ -20,7 +20,7 @@ container's password (`make tf-output ARGS='-json guest_passwords'`). The test c
 | Variable | Type | Description |
 |---|---|---|
 | `pbs_datastore` | str | Datastore name |
-| `pbs_datastore_path` | path | Datastore path (bind mount from tank) |
+| `pbs_datastore_path` | path | Datastore path (bind mount from the main pool) |
 | `pbs_gc_schedule` | str | Garbage collection schedule |
 | `pbs_verify_schedule` | str | Verify job schedule |
 | `pbs_verify_outdated_after` | int | Days after which a verified backup is checked again |
