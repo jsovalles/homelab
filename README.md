@@ -221,17 +221,27 @@ Branch → `make lint` → `make test` → PR → merge: see [CONTRIBUTING.md](C
 
 Step-by-step for a new or reinstalled node (incl. what to save first): **[docs/new-node.md](docs/new-node.md)**.
 
+The example below (and new-node.md's state reset) is for rebuilding **everything** from scratch,
+with no surviving node. While pve-02 keeps running, reinstalling pve-01 has no tested procedure
+yet – a full state reset would forget pve-02's guests. See the PBS restore notes in
+[docs/nas.md](docs/nas.md) and the roadmap. A reinstalled pve-02 is covered in docs/nas.md.
+
 ```bash
 # fresh Proxmox install with the same IP (<lan>.4) and hostname pve-01
 apt install -y git make && git clone https://github.com/<you>/<this-repo> /root/homelab && cd /root/homelab
 # restore ~/.config/sops/age/keys.txt and ~/.ssh/id_ed25519 from your backup
 make bootstrap
-make pve-host              # creates a new API token and stores it in SOPS
+# pve-02: fresh Proxmox install (same IP/hostname) WITHOUT touching its data disks, then on pve-02:
+#   zpool import main; zpool import misc; zpool import cold   – never recreate a pool
+make pve-host              # both nodes; creates a new API token and stores it in SOPS
+make pve-cluster           # cluster on pve-01, pve-02 joins (OpenTofu creates PBS/Samba through pve-01)
 make rebuild
 ```
 App data (Home Assistant, Gotify DB, MySpeed DB in the Docker VM's `config/myspeed`) is **state**, not config – restore it from
-the vzdump backups / HA backups. Note the backup job writes to `local` (same disk): copy
-backups off-host or add a Proxmox Backup Server storage for real DR.
+the backups / HA backups. The nightly job writes to **Proxmox Backup Server** (`pbs`, datastore on
+pve-02's `main` pool, client-side encrypted with `pbs_encryption_key` from SOPS). `make rebuild`
+creates the job before `make site` registers the `pbs` storage: let it finish (or rerun
+`make lxc-apps`) before 02:00, or that night's backup fails. Restoring: see docs/nas.md.
 
 ## Notes
 - `.env` values are written verbatim: escape `$` as `$$` (bcrypt hashes) as in the upstream `.env`.

@@ -91,6 +91,9 @@ Work:
       run `make`; move `make test` guests to the node with free RAM
 - [ ] ZFS storage replication jobs + Proxmox HA rules for HAOS and the Docker VM
       (OpenTofu `proxmox_virtual_environment_haresource`, replication via Ansible/API)
+- [ ] Tested runbook for reinstalling pve-01 (the founder) while pve-02 keeps running: restore
+  quorum on pve-02, rejoin pve-01 to the surviving cluster with its 2 votes, archive the lost
+  guests' configs, reset only pve-01's resources in the OpenTofu state
 - [ ] Optional later: Ceph (≥3 nodes, ideally 10 GbE dedicated network)
 
 Raspberry Pis are **not** Proxmox nodes (no official ARM support): they become the QDevice

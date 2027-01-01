@@ -138,3 +138,23 @@ restored – not even by PBS. It lives only in SOPS (readable with the age key) 
 backup (`sops -d --extract '["pbs_encryption_key"]' infrastructure/ansible/inventory/group_vars/all/secrets.sops.yaml`).
 While `main` is a single disk the backups have no redundancy. The controller needs
 `proxmox-backup-client` (part of Proxmox VE) to create the key.
+
+### Restoring from PBS
+
+- **A guest, cluster intact**: Proxmox UI → storage `pbs` → Backups → *Restore* (to a new VMID
+  to test, or over the guest). The storage already holds the key.
+- **pve-02 reinstalled** (pve-01 keeps quorum alone – it has 2 votes):
+  1. Shut pve-02 down and keep its old installation off the network until it is wiped.
+  2. On pve-01: `pvecm delnode pve-02`, then move the leftover guest configs out of
+     `/etc/pve/nodes/pve-02` (the OpenTofu state recreates the guests).
+  3. Reinstall pve-02 **without touching the data disks**, then `zpool import main`,
+     `zpool import misc`, `zpool import cold` – never recreate a pool.
+  4. `make pve-host` (loads the `main/secure` key from SOPS), then `make pve-cluster` (joins the
+     empty node again).
+  5. `make tf-init`, `make tf-plan` (review: recreates pbs/samba), `make tf-apply`, `make lxc-apps`
+     – PBS finds the existing datastore, Samba the existing shares.
+- **pve-01 reinstalled**: not covered by a tested procedure yet (roadmap). pve-02 alone (1 vote)
+  is not quorate: its guests and the backups on `main/pbs` keep running and stay intact, but
+  nothing in the cluster can be changed until quorum is restored. Do not improvise – the rejoin
+  has to restore pve-01's 2 votes and keep pve-02's OpenTofu state.
+- **Without SOPS**: the backups need the offline copy of `pbs_encryption_key`.
