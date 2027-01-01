@@ -214,64 +214,61 @@
       when: _lxc_mounts_protected | bool
       changed_when: true
 
-# A dataset that failed to mount at boot leaves its empty directory on the parent filesystem;
-# Proxmox would bind that directory and the app would write next to the dataset. The hook
-# refuses to start the container unless every bind-mount source is a mount point.
-- name: Directory for the managed dataset lists
-  ansible.builtin.file:
-    path: /etc/lxc-mounts
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
+# A dataset that failed to mount at boot (or whose pool is missing) leaves its empty directory
+# on the parent filesystem; Proxmox would bind that directory and the app would write next to
+# the dataset. A per-container hook (test containers never touch production hooks) refuses the
+# start unless every dataset it binds is mounted. The list is baked into the script, so nothing
+# host-local can go missing: managed mounts plus configured binds that are ZFS datasets (kept
+# after their removal from `mounts` until the mpN itself is removed). Hand-made directory binds
+# are not datasets and are ignored.
+- name: Read the ZFS mountpoints on the node
+  ansible.builtin.command: zfs list -H -o name,mountpoint -t filesystem
+  register: _lxc_mounts_zfs_mps
+  changed_when: false
+  check_mode: false
   delegate_to: "{{ proxmox_node }}"
 
 - name: Container pre-start check script
   ansible.builtin.copy:
-    dest: /usr/local/sbin/lxc-mounts-check
+    dest: /usr/local/sbin/lxc-mounts-check-{{ proxmox_vmid }}
     owner: root
     group: root
     mode: "0755"
     content: |
       #!/bin/sh
-      # Managed by Ansible (role lxc_mounts). LXC pre-start hook: VMID in LXC_NAME (hook
-      # version 1) or $1 (legacy). Fails closed if the config cannot be read.
-      id="${LXC_NAME:-$1}"
-      conf="/etc/pve/lxc/$id.conf"
-      [ -n "$id" ] && [ -r "$conf" ] || { echo "lxc-mounts-check: cannot read the config of '$id'" >&2; exit 1; }
-      fail() { echo "lxc-mounts-check: $1 – not starting $id" >&2; exit 1; }
-      # Datasets this role manages for the container ("dataset path" per line): mounted, always –
-      # also when their pool is missing (no longer in zfs list)
-      managed="/etc/lxc-mounts/$id.list"
-      if [ -e "$managed" ]; then
-        while read -r ds path; do
-          [ -n "$ds" ] || continue
-          [ "$(zfs get -H -o value mounted "$ds" 2>/dev/null)" = yes ] || fail "$ds is not mounted"
-          mountpoint -q "$path" || fail "$path is not mounted"
-        done < "$managed"
-      fi
-      srcs=$(sed -n '/^\[/q;s/^mp[0-9]*: \(\/[^,]*\),.*/\1/p' "$conf") || exit 1
-      # Other sources: only ZFS dataset mountpoints – hand-made directory binds need not be mounts
-      zmp=$(zfs list -H -o mountpoint -t filesystem) || exit 1
-      for src in $srcs; do
-        printf '%s\n' "$zmp" | grep -qxF "$src" || continue
-        mountpoint -q "$src" || { echo "lxc-mounts-check: $src is not mounted – not starting $id" >&2; exit 1; }
-      done
-  delegate_to: "{{ proxmox_node }}"
-
-- name: Managed datasets of the container (read by the pre-start check)
-  ansible.builtin.copy:
-    dest: /etc/lxc-mounts/{{ proxmox_vmid }}.list
-    owner: root
-    group: root
-    mode: "0644"
-    content: |
-      {% for r in _lxc_mounts_mountpoints.results if r.rc == 0 and r.stdout.startswith('/') %}
-      {{ r.item.dataset }} {{ r.stdout }}
+      # Managed by Ansible (role lxc_mounts): LXC pre-start hook of container {{ proxmox_vmid }}.
+      fail() { echo "lxc-mounts-check: $1 – not starting {{ proxmox_vmid }}" >&2; exit 1; }
+      check() {
+        [ "$(zfs get -H -o value mounted "$1" 2>/dev/null)" = yes ] || fail "dataset $1 is not mounted"
+        mountpoint -q "$2" || fail "$2 is not a mount point"
+      }
+      {% for ds, path in _lxc_mounts_checked %}
+      check '{{ ds }}' '{{ path }}'
       {% endfor %}
+      exit 0
+  vars:
+    # [dataset, path] pairs: managed mounts, then configured binds whose source is a dataset
+    _lxc_mounts_checked: >-
+      {%- set by_path = {} -%}
+      {%- for l in _lxc_mounts_zfs_mps.stdout_lines -%}
+      {%-   set f = l.split('\t') -%}
+      {%-   set _ = by_path.update({f[1]: f[0]}) -%}
+      {%- endfor -%}
+      {%- set out = [] -%}
+      {%- for r in _lxc_mounts_mountpoints.results if r.rc == 0 and r.stdout.startswith('/') -%}
+      {%-   set _ = out.append([r.item.dataset, r.stdout]) -%}
+      {%- endfor -%}
+      {%- for l in _lxc_mounts_config.stdout_lines if l is match('mp[0-9]+: /') -%}
+      {%-   set src = l.split(': ', 1)[1].split(',')[0] -%}
+      {%-   if src in by_path and [by_path[src], src] not in out -%}
+      {%-     set _ = out.append([by_path[src], src]) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ out }}
   delegate_to: "{{ proxmox_node }}"
 
-# Raw lxc.* keys go in the main section (before any [snapshot]); pmxcfs refuses renames: cat >
+# Raw lxc.* keys go in the main section (before any [snapshot]); pmxcfs refuses renames: cat >.
+# Replaces an older lxc-mounts-check entry instead of adding a second one.
 - name: Container pre-start hook
   ansible.builtin.shell: |
     set -euo pipefail
@@ -280,15 +277,18 @@
     mkdir -p /run/lock/lxc
     exec 9>/run/lock/lxc/pve-config-{{ proxmox_vmid }}.lock
     flock -w 60 9
-    line='lxc.hook.pre-start: /usr/local/sbin/lxc-mounts-check'
-    if sed '/^\[/q' "$conf" | grep -qxF "$line"; then echo present; exit 0; fi
-    new=$(awk -v l="$line" '!d && /^\[/ { print l; d=1 } { print } END { if (!d) print l }' "$conf")
+    line='lxc.hook.pre-start: /usr/local/sbin/lxc-mounts-check-{{ proxmox_vmid }}'
+    main=$(sed '/^\[/q' "$conf")
+    if grep -qxF "$line" <<<"$main" && [ "$(grep -c 'lxc-mounts-check' <<<"$main")" = 1 ]; then echo present; exit 0; fi
+    new=$(awk -v l="$line" '
+      !d && /^lxc\.hook\.pre-start: \/usr\/local\/sbin\/lxc-mounts-check/ { next }
+      !d && /^\[/ { print l; d=1 } { print } END { if (!d) print l }' "$conf")
     printf '%s\n' "$new" | cat > "$conf"
-    echo added
+    echo changed
   args:
     executable: /bin/bash
   register: _lxc_mounts_hook
-  changed_when: "'added' in _lxc_mounts_hook.stdout"
+  changed_when: "'changed' in _lxc_mounts_hook.stdout"
   delegate_to: "{{ proxmox_node }}"
 
 # Mount point changes on a running container stay pending until a restart – also those from an
