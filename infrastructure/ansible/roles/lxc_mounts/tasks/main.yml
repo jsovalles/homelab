@@ -1,0 +1,143 @@
+---
+# Runs from the container's play; every task acts on its Proxmox node (proxmox_node, pct/zfs).
+- name: Datasets on the node
+  community.general.zfs:
+    name: "{{ item.dataset }}"
+    state: present
+    # the pool may set atime=off: PBS garbage collection needs atime on its datastore
+    extra_zfs_properties: "{{ item.properties | default({}, true) }}"
+  loop: "{{ lxc_mounts_list }}"
+  loop_control:
+    label: "{{ item.dataset }}"
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Read the dataset mountpoints
+  ansible.builtin.command: zfs get -H -o value mountpoint {{ item.dataset }}
+  loop: "{{ lxc_mounts_list }}"
+  loop_control:
+    label: "{{ item.dataset }}"
+  register: _lxc_mounts_mountpoints
+  changed_when: false
+  check_mode: false
+  # in check mode a new dataset does not exist yet
+  failed_when: _lxc_mounts_mountpoints.rc != 0 and not ansible_check_mode
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Read whether the datasets are mounted
+  ansible.builtin.command: zfs get -H -o value mounted {{ item.dataset }}
+  loop: "{{ lxc_mounts_list }}"
+  loop_control:
+    label: "{{ item.dataset }}"
+  register: _lxc_mounts_mounted
+  changed_when: false
+  check_mode: false
+  failed_when: _lxc_mounts_mounted.rc != 0 and not ansible_check_mode
+  delegate_to: "{{ proxmox_node }}"
+
+# A path alone is not enough (canmount=off still reports one): binding an unmounted dataset's
+# directory would put the data on the parent filesystem
+- name: Ensure every dataset is mounted at a filesystem path
+  ansible.builtin.assert:
+    that: item.0.stdout.startswith('/') and item.1.stdout == 'yes'
+    fail_msg: >-
+      {{ item.0.item.dataset }} is not mounted at a path (mountpoint '{{ item.0.stdout }}', mounted
+      '{{ item.1.stdout }}') – check mountpoint/canmount on the dataset.
+    quiet: true
+  loop: "{{ _lxc_mounts_mountpoints.results | zip(_lxc_mounts_mounted.results) | list }}"
+  loop_control:
+    label: "{{ item.0.item.dataset }}"
+  when: not ansible_check_mode
+
+# Owned by the container's uid/gid as seen from the host (unprivileged id mapping)
+- name: Dataset ownership for the container
+  ansible.builtin.file:
+    path: "{{ item.stdout }}"
+    state: directory
+    owner: "{{ lxc_mounts_id_offset + item.item.uid }}"
+    group: "{{ lxc_mounts_id_offset + item.item.gid }}"
+    mode: "0750"
+  loop: "{{ _lxc_mounts_mountpoints.results }}"
+  loop_control:
+    label: "{{ item.item.dataset }}"
+  when: item.rc == 0 and item.stdout.startswith('/')
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Read the container config
+  ansible.builtin.command: pct config {{ proxmox_vmid }}
+  register: _lxc_mounts_config
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Mount points beyond the configured list (removed from terraform.tfvars or added by hand)
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} has {{ _lxc_mounts_extra }} – not in `mounts` (slots follow the list
+      order). Remove with `pct set {{ proxmox_vmid }} -delete <mpN>` if it is no longer needed
+      (protected guests: `--protection 0` first, then back to 1).
+  vars:
+    _lxc_mounts_extra: >-
+      {{ _lxc_mounts_config.stdout_lines | select('match', '^mp[0-9]+:') | map('regex_replace', ':.*', '')
+         | reject('in', range(lxc_mounts_list | length) | map('regex_replace', '^', 'mp') | list) | list }}
+  when: _lxc_mounts_extra | length > 0
+  changed_when: true
+
+# mp<index> follows the list order: the list in terraform.tfvars is the source of truth
+- name: Mount points to add or change
+  ansible.builtin.set_fact:
+    _lxc_mounts_todo: >-
+      {%- set todo = [] -%}
+      {%- for m, mp in lxc_mounts_list | zip(_lxc_mounts_mountpoints.results) -%}
+      {%-   set want = 'mp' ~ loop.index0 ~ ': ' ~ mp.stdout ~ ',mp=' ~ m.path ~ (',ro=1' if m.read_only | default(false) else '') -%}
+      {%-   if want not in _lxc_mounts_config.stdout_lines -%}
+      {%-     set _ = todo.append({'slot': 'mp' ~ loop.index0, 'value': want.split(': ', 1)[1], 'dataset': m.dataset}) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ todo }}
+    # Proxmox refuses mount point changes on protected guests (protect_guests)
+    _lxc_mounts_protected: "{{ 'protection: 1' in _lxc_mounts_config.stdout_lines }}"
+
+- name: Bind mounts
+  when: _lxc_mounts_todo | length > 0
+  delegate_to: "{{ proxmox_node }}"
+  block:
+    - name: Lift the protection flag for the change
+      ansible.builtin.command: pct set {{ proxmox_vmid }} --protection 0
+      when: _lxc_mounts_protected | bool
+      changed_when: true
+
+    - name: Bind mounts (pct set)
+      ansible.builtin.command: pct set {{ proxmox_vmid }} -{{ item.slot }} {{ item.value }}
+      loop: "{{ _lxc_mounts_todo }}"
+      loop_control:
+        label: "{{ item.slot }}: {{ item.dataset }}"
+      register: _lxc_mounts_set
+      changed_when: true
+  always:
+    - name: Restore the protection flag
+      ansible.builtin.command: pct set {{ proxmox_vmid }} --protection 1
+      when: _lxc_mounts_protected | bool
+      changed_when: true
+
+# Mount point changes on a running container stay pending until a restart – also those from an
+# earlier run that stopped before its restart
+- name: Read pending mount point changes
+  ansible.builtin.command: pct pending {{ proxmox_vmid }}
+  register: _lxc_mounts_pending
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Restart the container to apply the mount points
+  ansible.builtin.command: pct reboot {{ proxmox_vmid }}
+  when: >-
+    not ansible_check_mode and
+    (_lxc_mounts_set is changed or _lxc_mounts_pending.stdout_lines | select('match', '^(new|del) mp[0-9]+:') | list | length > 0)
+  register: _lxc_mounts_reboot
+  changed_when: true
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Wait for the container after the restart
+  ansible.builtin.wait_for_connection:
+    timeout: 120
+  when: _lxc_mounts_reboot is not skipped
