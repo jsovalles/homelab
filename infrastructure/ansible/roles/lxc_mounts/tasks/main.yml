@@ -217,6 +217,15 @@
 # A dataset that failed to mount at boot leaves its empty directory on the parent filesystem;
 # Proxmox would bind that directory and the app would write next to the dataset. The hook
 # refuses to start the container unless every bind-mount source is a mount point.
+- name: Directory for the managed dataset lists
+  ansible.builtin.file:
+    path: /etc/lxc-mounts
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  delegate_to: "{{ proxmox_node }}"
+
 - name: Container pre-start check script
   ansible.builtin.copy:
     dest: /usr/local/sbin/lxc-mounts-check
@@ -230,13 +239,36 @@
       id="${LXC_NAME:-$1}"
       conf="/etc/pve/lxc/$id.conf"
       [ -n "$id" ] && [ -r "$conf" ] || { echo "lxc-mounts-check: cannot read the config of '$id'" >&2; exit 1; }
+      fail() { echo "lxc-mounts-check: $1 – not starting $id" >&2; exit 1; }
+      # Datasets this role manages for the container ("dataset path" per line): mounted, always –
+      # also when their pool is missing (no longer in zfs list)
+      managed="/etc/lxc-mounts/$id.list"
+      if [ -e "$managed" ]; then
+        while read -r ds path; do
+          [ -n "$ds" ] || continue
+          [ "$(zfs get -H -o value mounted "$ds" 2>/dev/null)" = yes ] || fail "$ds is not mounted"
+          mountpoint -q "$path" || fail "$path is not mounted"
+        done < "$managed"
+      fi
       srcs=$(sed -n '/^\[/q;s/^mp[0-9]*: \(\/[^,]*\),.*/\1/p' "$conf") || exit 1
-      # Only sources that are ZFS dataset mountpoints: hand-made directory binds need not be mounts
+      # Other sources: only ZFS dataset mountpoints – hand-made directory binds need not be mounts
       zmp=$(zfs list -H -o mountpoint -t filesystem) || exit 1
       for src in $srcs; do
         printf '%s\n' "$zmp" | grep -qxF "$src" || continue
         mountpoint -q "$src" || { echo "lxc-mounts-check: $src is not mounted – not starting $id" >&2; exit 1; }
       done
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Managed datasets of the container (read by the pre-start check)
+  ansible.builtin.copy:
+    dest: /etc/lxc-mounts/{{ proxmox_vmid }}.list
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      {% for r in _lxc_mounts_mountpoints.results if r.rc == 0 and r.stdout.startswith('/') %}
+      {{ r.item.dataset }} {{ r.stdout }}
+      {% endfor %}
   delegate_to: "{{ proxmox_node }}"
 
 # Raw lxc.* keys go in the main section (before any [snapshot]); pmxcfs refuses renames: cat >

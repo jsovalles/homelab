@@ -74,7 +74,7 @@
     enabled: true
     daemon_reload: true
   # check mode cannot enable a unit it only pretended to install
-  when: not (ansible_check_mode and _nas_storage_unit is changed)
+  when: not (_nas_storage_unit is changed and (ansible_check_mode or homelab_env | default('prod') != 'prod'))
 
 # ---------------------------------------------------------------- snapshots
 - name: Snapshots
@@ -98,4 +98,4 @@
         name: sanoid.timer
         enabled: true
         state: started
-      when: not (ansible_check_mode and _nas_storage_sanoid_pkg is changed)
+      when: not (_nas_storage_sanoid_pkg is changed and (ansible_check_mode or homelab_env | default('prod') != 'prod'))

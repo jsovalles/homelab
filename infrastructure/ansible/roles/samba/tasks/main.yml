@@ -5,6 +5,7 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+  register: _samba_packages
 
 - name: Ensure every share path is a mount point (a bind-mounted dataset)
   ansible.builtin.command: mountpoint -q {{ item.path }}
@@ -60,6 +61,8 @@
     name: nmbd
     enabled: false
     state: stopped
+  # check mode cannot manage units of packages it only pretended to install
+  when: not (ansible_check_mode and _samba_packages is changed)
 
 # wsdd2 without options answers WS-Discovery (Windows "Network") and LLMNR (\\samba by name).
 # Debian's unit reads no options file.
@@ -69,6 +72,7 @@
     enabled: true
     state: started
   loop: [smbd, wsdd2]
+  when: not (ansible_check_mode and _samba_packages is changed)
 
 # ---------------------------------------------------------------- firewall
 - name: Firewall (LAN + VPN only)
