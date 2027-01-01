@@ -144,18 +144,17 @@ While `main` is a single disk the backups have no redundancy. The controller nee
 - **A guest, cluster intact**: Proxmox UI → storage `pbs` → Backups → *Restore* (to a new VMID
   to test, or over the guest). The storage already holds the key.
 - **pve-02 reinstalled** (pve-01 keeps quorum alone – it has 2 votes):
-  1. On pve-01: `pvecm delnode pve-02`, then move or remove the leftover guest configs in
+  1. Shut pve-02 down and keep its old installation off the network until it is wiped.
+  2. On pve-01: `pvecm delnode pve-02`, then move the leftover guest configs out of
      `/etc/pve/nodes/pve-02` (the OpenTofu state recreates the guests).
-  2. Reinstall pve-02 **without touching the data disks**, then `zpool import main`,
+  3. Reinstall pve-02 **without touching the data disks**, then `zpool import main`,
      `zpool import misc`, `zpool import cold` – never recreate a pool.
-  3. `make pve-host` (loads the `main/secure` key from SOPS), then `make pve-cluster` (joins the
+  4. `make pve-host` (loads the `main/secure` key from SOPS), then `make pve-cluster` (joins the
      empty node again).
-  4. `make tf-init`, `make tf-plan` (review: recreates pbs/samba), `make tf-apply`, `make lxc-apps`
+  5. `make tf-init`, `make tf-plan` (review: recreates pbs/samba), `make tf-apply`, `make lxc-apps`
      – PBS finds the existing datastore, Samba the existing shares.
-- **pve-01 reinstalled**: pve-02 alone (1 vote) is **not quorate** – its guests keep running, but
-  `/etc/pve` is read-only and nothing can be changed. First restore quorum on pve-02
-  (`pvecm expected 1`) and remove the old member (`pvecm delnode pve-01`). pve-01 then has to
-  join pve-02's cluster instead of founding a new one – the `pve_cluster` role founds on the API
-  node, so this case is manual and untested; see [new-node.md](new-node.md). Once pve-01 is back
-  in the cluster, `make rebuild` re-registers `pbs` and the backups on `main/pbs` are visible again.
+- **pve-01 reinstalled**: not covered by a tested procedure yet (roadmap). pve-02 alone (1 vote)
+  is not quorate: its guests and the backups on `main/pbs` keep running and stay intact, but
+  nothing in the cluster can be changed until quorum is restored. Do not improvise – the rejoin
+  has to restore pve-01's 2 votes and keep pve-02's OpenTofu state.
 - **Without SOPS**: the backups need the offline copy of `pbs_encryption_key`.
