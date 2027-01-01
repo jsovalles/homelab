@@ -27,7 +27,8 @@
         name: lxc_mounts
         apply:
           tags: [lxc_mounts, "{{ lxc_app }}"]
-      when: lxc_mounts | default([]) | length > 0 and _lxc_app_selected | bool
+      # also with an empty list: removes the start check once the last mount is gone
+      when: lxc_mounts is defined and _lxc_app_selected | bool
       # always + per-host tags on the applied tasks: --skip-tags samba skips the Samba host only
       tags: [always]
   roles:

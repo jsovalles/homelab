@@ -41,15 +41,20 @@
 
 # The key on the node is the one the data is encrypted with: a different SOPS key is a mistake
 # (wrong secrets file) – never overwrite it
+- name: Compare the SOPS key with the node's key file – {{ _nas_storage_root.dataset }}
+  ansible.builtin.set_fact:
+    _nas_storage_key_same: "{{ (_nas_storage_key_have.content | b64decode | trim) == _nas_storage_root.key }}"
+  when: _nas_storage_key_stat.stat.exists
+  no_log: true
+
 - name: Ensure SOPS and the node use the same key for {{ _nas_storage_root.dataset }}
   ansible.builtin.assert:
-    that: (_nas_storage_key_have.content | b64decode | trim) == _nas_storage_root.key
+    that: _nas_storage_key_same | bool
     fail_msg: >-
       {{ _nas_storage_key_file }} differs from the key in SOPS. The data is encrypted with the file's key:
       find out which one is right and fix the other by hand.
     quiet: true
   when: _nas_storage_key_stat.stat.exists
-  no_log: true
 
 # Key file missing for an existing, unlocked dataset (e.g. deleted by hand): the SOPS key cannot
 # be checked against it without locking the data – stop instead of writing an unverified key

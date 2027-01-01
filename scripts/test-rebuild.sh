@@ -144,13 +144,20 @@ for group in inv["all"]["children"].values():
         for m in host.get("lxc_mounts", []) or []:
             ds = m["dataset"]
             if "/" in ds and ds.split("/", 1)[1].startswith("test-"):
-                print(nodes[host["proxmox_node"]], ds)
+                print(nodes[host["proxmox_node"]], "dataset", ds)
+        if host.get("lxc_mounts"):
+            # pre-start check script of the test container (role lxc_mounts)
+            print(nodes[host["proxmox_node"]], "hook", int(host["proxmox_vmid"]))
 PY
 )" || { log "WARNING: could not read test datasets from $inv – check <pool>/test-* by hand"; return 0; }
-  sort -u <<<"$list" | while read -r ip dataset; do
-    [[ -n "$dataset" ]] || continue
-    log "Removing test dataset $dataset on $ip"
-    ssh -n -o BatchMode=yes "root@$ip" "zfs list -H $(printf %q "$dataset") >/dev/null 2>&1 && zfs destroy -r $(printf %q "$dataset")" || true
+  sort -u <<<"$list" | while read -r ip kind name; do
+    [[ -n "$name" ]] || continue
+    if [[ "$kind" == hook ]]; then
+      ssh -n -o BatchMode=yes "root@$ip" "rm -f /usr/local/sbin/lxc-mounts-check-$((name))" || true
+      continue
+    fi
+    log "Removing test dataset $name on $ip"
+    ssh -n -o BatchMode=yes "root@$ip" "zfs list -H $(printf %q "$name") >/dev/null 2>&1 && zfs destroy -r $(printf %q "$name")" || true
   done
 }
 

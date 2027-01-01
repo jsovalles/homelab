@@ -110,23 +110,23 @@ Connect with `\\samba\<share>` (Windows resolves the name through LLMNR and list
 ### Rollout
 
 0. Only if `secrets.sops.yaml` has no `nas_secure_key` yet (never replace an existing one – it is
-   the only way to open the data): `openssl rand -hex 32 | jq -Rc . | sops set --value-stdin
+   the only way to open the data): `openssl rand -hex 32 | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))' | sops set --value-stdin
    infrastructure/ansible/inventory/group_vars/all/secrets.sops.yaml '["nas_secure_key"]'` (64 hex
    characters, never in the process list), then commit the file.
    Check first with `sops -d --extract '["nas_secure_key"]' …` (an error means it is missing).
 1. `make pve-host` – creates `main/secure` (encrypted), the boot unlock and the snapshots on pve-02.
-2. `make tf-apply` – creates the `samba` container.
+2. `make tf-plan` – review it (adds the `samba` container), then `make tf-apply`.
 3. `make lxc-apps` – datasets + bind mounts, Samba, firewall; the password goes into SOPS:
    commit `secrets.sops.yaml`.
 4. Save `nas_secure_key` offline (above).
 
 ## Proxmox Backup Server – rollout
 
-1. `make tf-apply` – creates the `pbs` container on pve-02 (the backup job still writes to `local`).
+1. `make tf-plan` (review), then `make tf-apply` – creates the `pbs` container on pve-02 (the backup job still writes to `local`).
 2. `make lxc-apps` – bind mount, PBS, datastore, garbage collection + weekly verify, token
    (`pbs_token_secret`) and client-side encryption key (`pbs_encryption_key`) into SOPS, and the
    cluster storage `pbs`. Commit the updated `secrets.sops.yaml`.
-3. `terraform.tfvars`: `backup_job.storage = "pbs"` → `make tf-apply` – the nightly backup of
+3. `terraform.tfvars`: `backup_job.storage = "pbs"` → `make tf-plan` (review) + `make tf-apply` – the nightly backup of
    every production guest (not PBS itself) goes to the NAS, encrypted; keep 7 daily, 4 weekly,
    6 monthly.
 4. Check the next morning: PBS UI (`https://pbs.<domain>`, login `root@pam` with the container's
