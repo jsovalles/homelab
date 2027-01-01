@@ -44,6 +44,19 @@ cloud_vms = {
 }
 
 lxcs = {
+  test-pbs = {
+    ansible   = { groups = ["lxc_apps", "pbs_test"], vars = { lxc_app = "pbs" } }
+    node      = "pve-02"
+    vmid      = 9107
+    template  = "debian-13"
+    cores     = 2
+    memory    = 1024
+    swap      = 512
+    disk_size = 4
+    tags      = ["test"]
+    backup    = false
+    mounts    = [{ dataset = "main/test-pbs", path = "/mnt/datastore/main", uid = 34, gid = 34, properties = { atime = "on", relatime = "on" } }]
+  }
   test-gotify = {
     ansible   = { groups = ["lxc_apps"], vars = { lxc_app = "gotify" } }
     node      = "pve-01"

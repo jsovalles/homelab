@@ -136,6 +136,9 @@ resource "proxmox_virtual_environment_container" "this" {
     ignore_changes = [
       initialization[0].user_account,
       operating_system[0].template_file_id,
+      # bind mounts and device passthrough are root@pam-only: Ansible adds them (role lxc_mounts)
+      mount_point,
+      device_passthrough,
     ]
   }
 }

@@ -1,0 +1,6 @@
+---
+# Only the `make test` PBS container is in this group (envs/test.tfvars): it must never touch the
+# production secrets or the cluster's storage configuration.
+ansible_group_priority: 10
+pbs_store_secrets: false
+pbs_register_storage: false

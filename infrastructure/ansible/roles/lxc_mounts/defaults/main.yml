@@ -1,0 +1,8 @@
+---
+# Bind mounts of ZFS datasets into this LXC: [{dataset, path, uid, gid, [read_only]}].
+# Set per container in terraform.tfvars (ansible.vars.lxc_mounts). OpenTofu creates the
+# container; only root@pam may add bind mounts, so this role does it on the container's node.
+# Inventory var `lxc_mounts` (from terraform.tfvars)
+lxc_mounts_list: "{{ lxc_mounts | default([]) }}"
+# Unprivileged containers: container uid/gid N is host uid/gid lxc_mounts_id_offset + N
+lxc_mounts_id_offset: 100000

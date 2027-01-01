@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: pbs
+  author: homelab
+  description: "Proxmox Backup Server in an LXC: datastore, GC/verify, least-privilege token (SOPS), registered as cluster storage with client-side encryption."
+  license: MIT
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions: [all]
+dependencies: []
