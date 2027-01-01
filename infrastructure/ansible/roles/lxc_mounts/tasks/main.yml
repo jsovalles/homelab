@@ -225,11 +225,15 @@
     mode: "0755"
     content: |
       #!/bin/sh
-      # Managed by Ansible (role lxc_mounts). LXC pre-start hook, $1 = VMID.
-      conf="/etc/pve/lxc/$1.conf"
-      sed -n '/^\[/q;s/^mp[0-9]*: \(\/[^,]*\),.*/\1/p' "$conf" | while read -r src; do
-        mountpoint -q "$src" || { echo "lxc-mounts-check: $src is not mounted – not starting $1" >&2; exit 1; }
-      done || exit 1
+      # Managed by Ansible (role lxc_mounts). LXC pre-start hook: VMID in LXC_NAME (hook
+      # version 1) or $1 (legacy). Fails closed if the config cannot be read.
+      id="${LXC_NAME:-$1}"
+      conf="/etc/pve/lxc/$id.conf"
+      [ -n "$id" ] && [ -r "$conf" ] || { echo "lxc-mounts-check: cannot read the config of '$id'" >&2; exit 1; }
+      srcs=$(sed -n '/^\[/q;s/^mp[0-9]*: \(\/[^,]*\),.*/\1/p' "$conf") || exit 1
+      for src in $srcs; do
+        mountpoint -q "$src" || { echo "lxc-mounts-check: $src is not mounted – not starting $id" >&2; exit 1; }
+      done
   delegate_to: "{{ proxmox_node }}"
 
 # Raw lxc.* keys go in the main section (before any [snapshot]); pmxcfs refuses renames: cat >
@@ -237,6 +241,10 @@
   ansible.builtin.shell: |
     set -euo pipefail
     conf=/etc/pve/lxc/{{ proxmox_vmid }}.conf
+    # the per-guest config lock of Proxmox (PVE::LXC::Config), held for the read-modify-write
+    mkdir -p /run/lock/lxc
+    exec 9>/run/lock/lxc/pve-config-{{ proxmox_vmid }}.lock
+    flock -w 60 9
     line='lxc.hook.pre-start: /usr/local/sbin/lxc-mounts-check'
     if sed '/^\[/q' "$conf" | grep -qxF "$line"; then echo present; exit 0; fi
     new=$(awk -v l="$line" '!d && /^\[/ { print l; d=1 } { print } END { if (!d) print l }' "$conf")
