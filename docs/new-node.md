@@ -10,7 +10,8 @@ Works for any Intel or AMD machine. Everything after the installer is done by th
 | **This repo** (until it is pushed to GitHub) | `/root/homelab` | Code, encrypted secrets **and the encrypted OpenTofu state** |
 | **age key** | `~/.config/sops/age/keys.txt` | Without it nothing in the repo can be decrypted. The offline **backup age key** (added with `make age-add-recipient`) decrypts everything too |
 | **SSH key** | `~/.ssh/id_ed25519` + `.pub` | Authorised on every guest |
-| **Backups** | `/var/lib/vz/dump/*` | vzdump archives of the guests |
+| **Backups** | PBS datastore on pve-02 (`main/pbs`), older ones in `/var/lib/vz/dump/*` | Guest backups. Wiping pve-01 keeps them; wiping pve-02 needs the `main` pool kept (do not recreate it) or an off-site copy |
+| **PBS encryption key** | `pbs_encryption_key` in SOPS (+ offline copy) | Without it the PBS backups cannot be restored |
 | App data not in git | Home Assistant backup (HA UI), Uptime Kuma, Beszel | Restore after the rebuild |
 
 Copy them off the machine (e.g. to your PC with `scp -r root@<pve>:/root/homelab .` etc.) and

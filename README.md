@@ -230,8 +230,10 @@ make pve-host              # creates a new API token and stores it in SOPS
 make rebuild
 ```
 App data (Home Assistant, Gotify DB, MySpeed DB in the Docker VM's `config/myspeed`) is **state**, not config – restore it from
-the vzdump backups / HA backups. Note the backup job writes to `local` (same disk): copy
-backups off-host or add a Proxmox Backup Server storage for real DR.
+the backups / HA backups. The nightly job writes to **Proxmox Backup Server** (`pbs`, datastore on
+pve-02's `main` pool, client-side encrypted with `pbs_encryption_key` from SOPS). `make rebuild`
+creates the job before `make site` registers the `pbs` storage: let it finish (or rerun
+`make lxc-apps`) before 02:00, or that night's backup fails. Restoring: see docs/nas.md.
 
 ## Notes
 - `.env` values are written verbatim: escape `$` as `$$` (bcrypt hashes) as in the upstream `.env`.

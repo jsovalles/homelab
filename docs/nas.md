@@ -138,3 +138,13 @@ restored – not even by PBS. It lives only in SOPS (readable with the age key) 
 backup (`sops -d --extract '["pbs_encryption_key"]' infrastructure/ansible/inventory/group_vars/all/secrets.sops.yaml`).
 While `main` is a single disk the backups have no redundancy. The controller needs
 `proxmox-backup-client` (part of Proxmox VE) to create the key.
+
+### Restoring from PBS
+
+- **A guest, cluster intact**: Proxmox UI → storage `pbs` → Backups → *Restore* (to a new VMID
+  to test, or over the guest). The storage already holds the key.
+- **pve-01 reinstalled**: `make rebuild` re-registers `pbs` (with the key from SOPS) in
+  `make lxc-apps`; the existing backups on `main/pbs` appear again.
+- **pve-02 reinstalled**: keep the disks and `zpool import main` – never recreate the pool. Then
+  `make pve-host`, `make tf-apply`, `make lxc-apps`: PBS finds the existing datastore on the mount.
+- **Without SOPS**: the backups need the offline copy of `pbs_encryption_key`.
