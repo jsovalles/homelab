@@ -1,0 +1,229 @@
+---
+# ---------------------------------------------------------------- install
+# Run with only --tags pbs the play gathers no facts
+- name: Gather the facts the role needs
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: ansible_facts.distribution_release is not defined
+
+# The Proxmox signing key comes from the node (already trusted there), not from a download
+- name: Read the Proxmox archive key on the node
+  ansible.builtin.slurp:
+    src: /usr/share/keyrings/proxmox-archive-keyring.gpg
+  register: _pbs_keyring
+  delegate_to: "{{ proxmox_node }}"
+
+# Own file name: the proxmox-archive-keyring package (pulled in by PBS) owns the standard one
+- name: Proxmox archive key
+  ansible.builtin.copy:
+    dest: /usr/share/keyrings/homelab-proxmox-archive.gpg
+    content: "{{ _pbs_keyring.content | b64decode }}"
+    mode: "0644"
+
+- name: PBS repository (no-subscription)
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/pbs.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: http://download.proxmox.com/debian/pbs
+      Suites: {{ ansible_facts.distribution_release }}
+      Components: pbs-no-subscription
+      Signed-By: /usr/share/keyrings/homelab-proxmox-archive.gpg
+  register: _pbs_repo
+  notify: Update the package lists
+
+- name: Apply a new repository before installing
+  ansible.builtin.meta: flush_handlers
+
+# In check mode a new repository is not really added: the package cannot be resolved yet
+- name: Install Proxmox Backup Server
+  ansible.builtin.apt:
+    name: proxmox-backup-server
+  when: not (ansible_check_mode and _pbs_repo is changed)
+
+# ---------------------------------------------------------------- datastore
+- name: Read the datastores
+  ansible.builtin.command: proxmox-backup-manager datastore list --output-format json
+  register: _pbs_datastores
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+# The datastore must live on the bind-mounted dataset, never on the container's small root disk
+- name: Check that the datastore path is a mount point
+  ansible.builtin.command: mountpoint -q {{ pbs_datastore_path }}
+  register: _pbs_mountpoint
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Ensure the datastore path is mounted
+  ansible.builtin.assert:
+    that: _pbs_mountpoint.rc == 0
+    fail_msg: >-
+      {{ pbs_datastore_path }} is not a mount point in the container – the datastore would land on the
+      root disk. Add it to `mounts` in terraform.tfvars (path = pbs_datastore_path) and run lxc_mounts.
+    quiet: true
+  when: not ansible_check_mode
+
+- name: Check for an existing datastore on the mount (container rebuilt)
+  ansible.builtin.stat:
+    path: "{{ pbs_datastore_path }}/.chunks"
+  register: _pbs_chunks
+
+- name: Create datastore {{ pbs_datastore }}
+  ansible.builtin.command: >-
+    proxmox-backup-manager datastore create {{ pbs_datastore }} {{ pbs_datastore_path }}
+    --gc-schedule {{ pbs_gc_schedule | quote }}
+    {{ '--reuse-datastore true' if _pbs_chunks.stat.exists else '' }}
+  when: _pbs_datastore_have is none
+  changed_when: true
+  vars:
+    _pbs_datastore_have: &pbs_datastore_have >-
+      {{ (_pbs_datastores.stdout if _pbs_datastores.rc == 0 else '[]') | from_json
+         | selectattr('name', 'equalto', pbs_datastore) | first | default(none) }}
+
+- name: Ensure the existing datastore uses pbs_datastore_path
+  ansible.builtin.assert:
+    that: _pbs_datastore_have.path == pbs_datastore_path
+    fail_msg: >-
+      Datastore {{ pbs_datastore }} uses {{ _pbs_datastore_have.path }}, not {{ pbs_datastore_path }}.
+      PBS does not move datastores: stop backups, move the data, then point it at the new path
+      (proxmox-backup-manager datastore remove {{ pbs_datastore }} and re-run the role – it reuses
+      the existing .chunks), or set pbs_datastore_path back.
+    quiet: true
+  when: _pbs_datastore_have is not none
+  vars:
+    _pbs_datastore_have: *pbs_datastore_have
+
+- name: GC schedule of datastore {{ pbs_datastore }}
+  ansible.builtin.command: >-
+    proxmox-backup-manager datastore update {{ pbs_datastore }} --gc-schedule {{ pbs_gc_schedule | quote }}
+  when: _pbs_datastore_have is not none and _pbs_datastore_have['gc-schedule'] | default('') != pbs_gc_schedule
+  changed_when: true
+  vars:
+    _pbs_datastore_have: *pbs_datastore_have
+
+- name: Read the verify jobs
+  ansible.builtin.command: proxmox-backup-manager verify-job list --output-format json
+  register: _pbs_verify_jobs
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Verify job (weekly, re-checks backups older than pbs_verify_outdated_after)
+  ansible.builtin.command: >-
+    proxmox-backup-manager verify-job create verify-{{ pbs_datastore }} --store {{ pbs_datastore }}
+    --schedule {{ pbs_verify_schedule | quote }} --ignore-verified true
+    --outdated-after {{ pbs_verify_outdated_after }}
+  when: _pbs_verify_have is none
+  changed_when: true
+  vars:
+    _pbs_verify_have: &pbs_verify_have >-
+      {{ (_pbs_verify_jobs.stdout if _pbs_verify_jobs.rc == 0 else '[]') | from_json
+         | selectattr('id', 'equalto', 'verify-' ~ pbs_datastore) | first | default(none) }}
+
+- name: Update the verify job's schedule and interval
+  ansible.builtin.command: >-
+    proxmox-backup-manager verify-job update verify-{{ pbs_datastore }}
+    --schedule {{ pbs_verify_schedule | quote }} --outdated-after {{ pbs_verify_outdated_after }}
+  when: >-
+    _pbs_verify_have is not none and
+    (_pbs_verify_have.schedule | default('') != pbs_verify_schedule
+     or _pbs_verify_have['outdated-after'] | default(0) | int != pbs_verify_outdated_after | int)
+  changed_when: true
+  vars:
+    _pbs_verify_have: *pbs_verify_have
+
+# ---------------------------------------------------------------- user + token
+- name: Read the users
+  ansible.builtin.command: proxmox-backup-manager user list --output-format json
+  register: _pbs_users
+  changed_when: false
+  check_mode: false
+  # PBS is not installed yet in a first check-mode run
+  failed_when: _pbs_users.rc != 0 and not ansible_check_mode
+
+- name: Create user {{ pbs_user }}
+  ansible.builtin.command: proxmox-backup-manager user create {{ pbs_user }} --comment "Proxmox VE backups (Ansible)"
+  when: pbs_user not in ((_pbs_users.stdout if _pbs_users.rc == 0 else '[]') | from_json | map(attribute='userid') | list)
+  changed_when: true
+
+- name: Read the tokens of {{ pbs_user }}
+  ansible.builtin.command: proxmox-backup-manager user list-tokens {{ pbs_user }} --output-format json
+  register: _pbs_tokens
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Token state
+  ansible.builtin.set_fact:
+    _pbs_token_id: "{{ pbs_user }}!{{ pbs_token }}"
+    _pbs_token_exists: >-
+      {{ (pbs_user ~ '!' ~ pbs_token) in ((_pbs_tokens.stdout if _pbs_tokens.rc == 0 else '[]') | from_json | map(attribute='tokenid') | list) }}
+    # without its secret in SOPS a token is useless: it is recreated
+    _pbs_token_lost: "{{ pbs_store_secrets | bool and (pbs_token_secret | default('')) | length == 0 }}"
+
+- name: Remove a token whose secret is not in SOPS
+  ansible.builtin.command: proxmox-backup-manager user delete-token {{ pbs_user }} {{ pbs_token }}
+  when: _pbs_token_exists and _pbs_token_lost
+  changed_when: true
+
+- name: Create the token and store its secret
+  when: not _pbs_token_exists or _pbs_token_lost
+  block:
+    - name: Create token {{ _pbs_token_id }}
+      # prints "Result: {tokenid, value}" (no --output-format for this command)
+      ansible.builtin.command: proxmox-backup-manager user generate-token {{ pbs_user }} {{ pbs_token }}
+      register: _pbs_new_token
+      changed_when: true
+      no_log: true
+
+    - name: Read the new token secret
+      ansible.builtin.set_fact:
+        pbs_token_secret: "{{ (_pbs_new_token.stdout | regex_search('(?s)[{].*[}]') | from_json).value }}"
+      no_log: true
+      when: not ansible_check_mode
+
+    # sops 3.10 has no stdin input for `set`: briefly in the controller's process list (ADR 0005)
+    - name: Write the token secret into SOPS
+      ansible.builtin.command:
+        argv: [sops, set, "{{ pbs_sops_file }}", '["pbs_token_secret"]', "{{ pbs_token_secret | to_json }}"]
+      delegate_to: localhost
+      become: false
+      changed_when: true
+      when: pbs_store_secrets | bool and not ansible_check_mode
+      no_log: true
+  rescue:
+    - name: Remove the token whose secret could not be stored
+      ansible.builtin.command: proxmox-backup-manager user delete-token {{ pbs_user }} {{ pbs_token }}
+      changed_when: true
+      when: _pbs_new_token is succeeded
+
+    - name: Fail with the reason
+      ansible.builtin.fail:
+        msg: "The PBS token secret could not be stored in {{ pbs_sops_file }} (age key?). The token was removed."
+
+- name: Read the ACLs
+  ansible.builtin.command: proxmox-backup-manager acl list --output-format json
+  register: _pbs_acls
+  changed_when: false
+  check_mode: false
+  failed_when: _pbs_acls.rc != 0 and not ansible_check_mode
+
+# The user's and the token's privileges intersect: both need the role on the datastore
+- name: Datastore permission for the user and its token
+  ansible.builtin.command: >-
+    proxmox-backup-manager acl update /datastore/{{ pbs_datastore }} DatastorePowerUser --auth-id {{ item | quote }}
+  loop: ["{{ pbs_user }}", "{{ _pbs_token_id }}"]
+  when: >-
+    ((_pbs_acls.stdout if _pbs_acls.rc == 0 else '[]') | from_json
+     | selectattr('ugid', 'equalto', item) | selectattr('path', 'equalto', '/datastore/' ~ pbs_datastore)
+     | selectattr('roleid', 'equalto', 'DatastorePowerUser') | list | length) == 0
+  changed_when: true
+
+# ---------------------------------------------------------------- register in Proxmox VE
+- name: Register PBS as cluster storage
+  ansible.builtin.include_tasks: storage.yml
+  when: pbs_register_storage | bool

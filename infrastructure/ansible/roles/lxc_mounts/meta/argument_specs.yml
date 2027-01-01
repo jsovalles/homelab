@@ -1,0 +1,10 @@
+---
+argument_specs:
+  main:
+    short_description: "Creates ZFS datasets on the container's node and bind-mounts them into the LXC (root-only in Proxmox)."
+    options:
+      lxc_mounts_list:
+        type: list
+        elements: dict
+        description: "Bind mounts: dataset, path (inside the container), uid, gid, optional read_only"
+      lxc_mounts_id_offset: {type: int, description: "Host id of container uid/gid 0 (unprivileged)"}

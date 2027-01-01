@@ -100,5 +100,10 @@
   ansible.builtin.import_tasks: api_token.yml
   when: inventory_hostname == pve_host_api_node
 
+- name: Wake-on-LAN
+  ansible.builtin.import_tasks: wol.yml
+  when: pve_host_wol_interface | length > 0
+  tags: [pve_wol]
+
 - name: Report when a reboot is needed (kernel or microcode update)
   ansible.builtin.import_tasks: reboot_notice.yml

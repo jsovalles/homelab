@@ -7,7 +7,7 @@
 # SCOPE (default: auto)
 #   auto     pick from the files changed in git (docs-only → nothing to test)
 #   all      everything (big changes, before a PR)
-#   docker | haos | lxc | gotify | hermes | host   only that part
+#   docker | haos | lxc | gotify | pbs | hermes | host   only that part
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -46,11 +46,13 @@ scope_from_files() {
       infrastructure/ansible/roles/ssh_access/*|infrastructure/ansible/roles/console_access/*) s[docker]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/base/*)                                   s[docker]=1; s[lxc]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/gotify/*)                                 s[gotify]=1 ;;
+      infrastructure/ansible/roles/pbs/*)                                    s[pbs]=1 ;;
       infrastructure/ansible/roles/hermes/*|infrastructure/ansible/playbooks/05-*|\
       infrastructure/ansible/inventory/group_vars/hermes_hosts/*|\
       infrastructure/ansible/inventory/group_vars/hermes_test.yml)          s[hermes]=1 ;;
       infrastructure/ansible/playbooks/03-*|\
       infrastructure/ansible/inventory/group_vars/lxc_apps.yml|\
+      infrastructure/ansible/roles/lxc_mounts/*|infrastructure/ansible/inventory/group_vars/pbs_test.yml|\
       infrastructure/terraform/keys/*)                                       s[lxc]=1 ;; # template index key
       infrastructure/ansible/roles/auto_updates/*)                           s[docker]=1; s[lxc]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/haos_check/*|infrastructure/ansible/playbooks/02-*|\
@@ -62,8 +64,8 @@ scope_from_files() {
       *)                                                                     echo all; return ;;
     esac
   done <<<"$files"
-  # lxc covers the gotify container
-  if [[ -n "${s[lxc]:-}" ]]; then unset 's[gotify]'; fi
+  # lxc covers the gotify and pbs containers
+  if [[ -n "${s[lxc]:-}" ]]; then unset 's[gotify]' 's[pbs]'; fi
   [[ ${#s[@]} -eq 0 ]] && { echo none; return; }
   echo "${!s[@]}"
 }
@@ -89,6 +91,7 @@ for part in $SCOPE; do
     haos)    targets+=('-target=module.appliance_vm["haos"]');   playbooks+=("02-haos.yml") ;;
     lxc)     targets+=('-target=module.lxc');                    playbooks+=("03-lxc-apps.yml") ;;
     gotify)  targets+=('-target=module.lxc["test-gotify"]');     playbooks+=("03-lxc-apps.yml|test-gotify") ;;
+    pbs)     targets+=('-target=module.lxc["test-pbs"]');        playbooks+=("03-lxc-apps.yml|test-pbs") ;;
     hermes)  targets+=('-target=module.cloud_vm["test-hermes"]'); playbooks+=("05-hermes.yml") ;;
     host)    playbooks+=("01-pve-host.yml") ;;
     *) echo "unknown SCOPE part: $part" >&2; exit 2 ;;
@@ -116,10 +119,36 @@ cleanup() {
       log "WARNING: teardown failed – test guests may still be running. Retry: make tf-destroy ENV=test"
       [ "$rc" -eq 0 ] && rc=1
     fi
+    destroy_test_datasets || true
   else
     log "KEEP=1 – leaving test guests running"
   fi
   exit "$rc"
+}
+
+# ZFS datasets bind-mounted into test LXCs (envs/test.tfvars `mounts`) outlive the containers:
+# remove them so the next test starts empty. Only datasets named <pool>/test-* are touched.
+destroy_test_datasets() {
+  local inv=infrastructure/ansible/inventory/test.yml list
+  [[ -f "$inv" ]] || return 0 # no inventory yet (fresh clone): nothing was created from it
+  list="$(python3 - "$inv" <<'PY'
+
+import json, sys
+inv = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+nodes = inv["all"]["vars"]["node_ips"]
+for group in inv["all"]["children"].values():
+    for host in group.get("hosts", {}).values():
+        for m in host.get("lxc_mounts", []) or []:
+            ds = m["dataset"]
+            if "/" in ds and ds.split("/", 1)[1].startswith("test-"):
+                print(nodes[host["proxmox_node"]], ds)
+PY
+)" || { log "WARNING: could not read test datasets from $inv – check <pool>/test-* by hand"; return 0; }
+  sort -u <<<"$list" | while read -r ip dataset; do
+    [[ -n "$dataset" ]] || continue
+    log "Removing test dataset $dataset on $ip"
+    ssh -n -o BatchMode=yes "root@$ip" "zfs list -H $(printf %q "$dataset") >/dev/null 2>&1 && zfs destroy -r $(printf %q "$dataset")" || true
+  done
 }
 
 run_playbooks() {
@@ -135,6 +164,7 @@ run_playbooks() {
 make --no-print-directory tf-init
 log "Removing any leftover test environment"
 make --no-print-directory tf-destroy ENV=test TF_ARGS=-auto-approve
+destroy_test_datasets
 forget_host_keys
 trap cleanup EXIT
 

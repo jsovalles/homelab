@@ -19,6 +19,7 @@ Baseline for the Proxmox VE host: no-subscription repos, packages, storage conte
 | `pve_host_address` | str | vmbr0 CIDR address |
 | `pve_host_gateway` | str | Default gateway |
 | `pve_host_bridge_port` | str | Physical NIC behind vmbr0 |
+| `pve_host_wol_interface` | str | NIC for Wake-on-LAN (magic packet) + MAC registered in Proxmox; empty = unmanaged |
 | `pve_host_local_storage_content` | str | Content types for the 'local' storage |
 | `pve_host_tf_user` | str | API user for OpenTofu |
 | `pve_host_tf_token` | str | Token name |

@@ -40,6 +40,8 @@ pve_host_address: "{{ ansible_host }}/{{ lan_prefix_length }}"
 pve_host_gateway: "{{ lan_gateway }}"
 # Physical NIC behind the bridge: differs per node – set it in inventory/host_vars/<node>.yml
 pve_host_bridge_port: enp1s0
+# NIC that wakes the node (magic packet); "" = leave Wake-on-LAN alone. Per node in host_vars.
+pve_host_wol_interface: ""
 
 # 'local' needs snippets (cloud-init vendor data) and import (cloud images)
 pve_host_local_storage_content: backup,iso,vztmpl,snippets,import
