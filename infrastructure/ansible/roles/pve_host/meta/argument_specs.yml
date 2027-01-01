@@ -36,6 +36,9 @@ argument_specs:
       pve_host_bridge_port:
         type: str
         description: "Physical NIC behind vmbr0"
+      pve_host_wol_interface:
+        type: str
+        description: "NIC for Wake-on-LAN (magic packet) + MAC registered in Proxmox; empty = unmanaged"
       pve_host_local_storage_content:
         type: str
         description: "Content types for the 'local' storage"

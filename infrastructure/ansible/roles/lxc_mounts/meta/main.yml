@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: lxc_mounts
+  author: homelab
+  description: "Creates ZFS datasets on the container's node and bind-mounts them into the LXC (root-only in Proxmox)."
+  license: MIT
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions: [all]
+dependencies: []
