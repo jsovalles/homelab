@@ -109,6 +109,11 @@ Connect with `\\samba\<share>` (Windows resolves the name through LLMNR and list
 
 ### Rollout
 
+0. Only if `secrets.sops.yaml` has no `nas_secure_key` yet (never replace an existing one – it is
+   the only way to open the data): `openssl rand -hex 32 | jq -Rc . | sops set --value-stdin
+   infrastructure/ansible/inventory/group_vars/all/secrets.sops.yaml '["nas_secure_key"]'` (64 hex
+   characters, never in the process list), then commit the file.
+   Check first with `sops -d --extract '["nas_secure_key"]' …` (an error means it is missing).
 1. `make pve-host` – creates `main/secure` (encrypted), the boot unlock and the snapshots on pve-02.
 2. `make tf-apply` – creates the `samba` container.
 3. `make lxc-apps` – datasets + bind mounts, Samba, firewall; the password goes into SOPS:

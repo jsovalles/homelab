@@ -231,7 +231,10 @@
       conf="/etc/pve/lxc/$id.conf"
       [ -n "$id" ] && [ -r "$conf" ] || { echo "lxc-mounts-check: cannot read the config of '$id'" >&2; exit 1; }
       srcs=$(sed -n '/^\[/q;s/^mp[0-9]*: \(\/[^,]*\),.*/\1/p' "$conf") || exit 1
+      # Only sources that are ZFS dataset mountpoints: hand-made directory binds need not be mounts
+      zmp=$(zfs list -H -o mountpoint -t filesystem) || exit 1
       for src in $srcs; do
+        printf '%s\n' "$zmp" | grep -qxF "$src" || continue
         mountpoint -q "$src" || { echo "lxc-mounts-check: $src is not mounted – not starting $id" >&2; exit 1; }
       done
   delegate_to: "{{ proxmox_node }}"
