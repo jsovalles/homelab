@@ -7,7 +7,7 @@
 # SCOPE (default: auto)
 #   auto     pick from the files changed in git (docs-only → nothing to test)
 #   all      everything (big changes, before a PR)
-#   docker | haos | lxc | gotify | pbs | hermes | host   only that part
+#   docker | haos | lxc | gotify | pbs | samba | hermes | host   only that part
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -39,14 +39,16 @@ scope_from_files() {
       infrastructure/ansible/inventory/group_vars/docker_hosts/*|infrastructure/ansible/inventory/group_vars/docker_test.yml|\
       infrastructure/ansible/playbooks/04-*|infrastructure/ansible/playbooks/9[0-9]-*|\
       infrastructure/ansible/roles/docker/*|infrastructure/ansible/roles/traefik/*|\
-      infrastructure/ansible/roles/homelab_stack/*|\
-      infrastructure/ansible/roles/host_firewall/*)                          s[docker]=1 ;;
+      infrastructure/ansible/roles/homelab_stack/*)                          s[docker]=1 ;;
+      infrastructure/ansible/roles/host_firewall/*)                          s[docker]=1; s[samba]=1 ;;
       # routes (Docker VM) and the Hermes firewall both come from the catalog
       infrastructure/ansible/inventory/group_vars/all/services.yml)        s[docker]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/ssh_access/*|infrastructure/ansible/roles/console_access/*) s[docker]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/base/*)                                   s[docker]=1; s[lxc]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/gotify/*)                                 s[gotify]=1 ;;
       infrastructure/ansible/roles/pbs/*)                                    s[pbs]=1 ;;
+      infrastructure/ansible/roles/samba/*|infrastructure/ansible/inventory/group_vars/samba_test.yml) s[samba]=1 ;;
+      infrastructure/ansible/roles/nas_storage/*)                            s[host]=1 ;;
       infrastructure/ansible/roles/hermes/*|infrastructure/ansible/playbooks/05-*|\
       infrastructure/ansible/inventory/group_vars/hermes_hosts/*|\
       infrastructure/ansible/inventory/group_vars/hermes_test.yml)          s[hermes]=1 ;;
@@ -64,8 +66,8 @@ scope_from_files() {
       *)                                                                     echo all; return ;;
     esac
   done <<<"$files"
-  # lxc covers the gotify and pbs containers
-  if [[ -n "${s[lxc]:-}" ]]; then unset 's[gotify]' 's[pbs]'; fi
+  # lxc covers the gotify, pbs and samba containers
+  if [[ -n "${s[lxc]:-}" ]]; then unset 's[gotify]' 's[pbs]' 's[samba]'; fi
   [[ ${#s[@]} -eq 0 ]] && { echo none; return; }
   echo "${!s[@]}"
 }
@@ -92,6 +94,7 @@ for part in $SCOPE; do
     lxc)     targets+=('-target=module.lxc');                    playbooks+=("03-lxc-apps.yml") ;;
     gotify)  targets+=('-target=module.lxc["test-gotify"]');     playbooks+=("03-lxc-apps.yml|test-gotify") ;;
     pbs)     targets+=('-target=module.lxc["test-pbs"]');        playbooks+=("03-lxc-apps.yml|test-pbs") ;;
+    samba)   targets+=('-target=module.lxc["test-samba"]');      playbooks+=("03-lxc-apps.yml|test-samba") ;;
     hermes)  targets+=('-target=module.cloud_vm["test-hermes"]'); playbooks+=("05-hermes.yml") ;;
     host)    playbooks+=("01-pve-host.yml") ;;
     *) echo "unknown SCOPE part: $part" >&2; exit 2 ;;
@@ -141,22 +144,30 @@ for group in inv["all"]["children"].values():
         for m in host.get("lxc_mounts", []) or []:
             ds = m["dataset"]
             if "/" in ds and ds.split("/", 1)[1].startswith("test-"):
-                print(nodes[host["proxmox_node"]], ds)
+                print(nodes[host["proxmox_node"]], "dataset", ds)
+        if host.get("lxc_mounts"):
+            # pre-start check script of the test container (role lxc_mounts)
+            print(nodes[host["proxmox_node"]], "hook", int(host["proxmox_vmid"]))
 PY
 )" || { log "WARNING: could not read test datasets from $inv – check <pool>/test-* by hand"; return 0; }
-  sort -u <<<"$list" | while read -r ip dataset; do
-    [[ -n "$dataset" ]] || continue
-    log "Removing test dataset $dataset on $ip"
-    ssh -n -o BatchMode=yes "root@$ip" "zfs list -H $(printf %q "$dataset") >/dev/null 2>&1 && zfs destroy -r $(printf %q "$dataset")" || true
+  sort -u <<<"$list" | while read -r ip kind name; do
+    [[ -n "$name" ]] || continue
+    if [[ "$kind" == hook ]]; then
+      ssh -n -o BatchMode=yes "root@$ip" "rm -f /usr/local/sbin/lxc-mounts-check-$((name))" || true
+      continue
+    fi
+    log "Removing test dataset $name on $ip"
+    ssh -n -o BatchMode=yes "root@$ip" "zfs list -H $(printf %q "$name") >/dev/null 2>&1 && zfs destroy -r $(printf %q "$name")" || true
   done
 }
 
+# $1: extra ansible-playbook arguments
 run_playbooks() {
   local entry pb limit
   for entry in "${playbooks[@]}"; do
     pb="${entry%%|*}"; limit=""
     [[ "$entry" == *"|"* ]] && limit="--limit ${entry#*|}"
-    make --no-print-directory -s ENV=test ARGS="$limit" ansible-run PLAYBOOK="playbooks/$pb"
+    make --no-print-directory -s ENV=test ARGS="$limit ${1:-}" ansible-run PLAYBOOK="playbooks/$pb"
   done
 }
 
@@ -188,7 +199,9 @@ log "Second run – checking idempotency"
 # Stream the run and keep a copy for the recap check. Not `tee /dev/stderr`: when stderr is a
 # file (make test > log 2>&1), tee reopens and truncates it, losing everything logged before.
 second_run_log="$(mktemp)"
-run_playbooks 2>&1 | tee "$second_run_log"
+# nas_storage only runs in check mode in tests (production storage): the first run validates it,
+# and its simulated changes would repeat here
+run_playbooks --skip-tags=nas_storage 2>&1 | tee "$second_run_log"
 out="$(<"$second_run_log")"
 rm -f -- "$second_run_log"
 recap="$(sed -n '/PLAY RECAP/,$p' <<<"$out")"

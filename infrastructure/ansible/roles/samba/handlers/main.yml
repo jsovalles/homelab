@@ -1,0 +1,7 @@
+---
+- name: Reload smbd
+  ansible.builtin.systemd_service:
+    name: smbd
+    state: reloaded
+  # the unit does not exist yet when check mode only simulated the install
+  when: not (ansible_check_mode and _samba_packages is changed)

@@ -1,0 +1,85 @@
+---
+- name: Install Samba and Windows discovery
+  ansible.builtin.apt:
+    name: [samba, wsdd2]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  register: _samba_packages
+
+- name: Ensure every share path is a mount point (a bind-mounted dataset)
+  ansible.builtin.command: mountpoint -q {{ item.path }}
+  loop: "{{ samba_shares }}"
+  loop_control:
+    label: "{{ item.name }}: {{ item.path }}"
+  register: _samba_mounts
+  changed_when: false
+  check_mode: false
+  failed_when: _samba_mounts.rc != 0 and not ansible_check_mode
+
+# ---------------------------------------------------------------- accounts
+- name: Groups
+  ansible.builtin.group:
+    name: "{{ item.name }}"
+    gid: "{{ item.uid }}"
+  loop: "{{ samba_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+# No shell and no home: the account only exists for Samba and file ownership
+- name: Users
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    uid: "{{ item.uid }}"
+    group: "{{ item.name }}"
+    shell: /usr/sbin/nologin
+    create_home: false
+    password: "!"
+  loop: "{{ samba_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Passwords
+  ansible.builtin.include_tasks: password.yml
+  loop: "{{ samba_users }}"
+  loop_control:
+    loop_var: _samba_user
+    label: "{{ _samba_user.name }}"
+
+# ---------------------------------------------------------------- config
+- name: Samba configuration
+  ansible.builtin.template:
+    src: smb.conf.j2
+    dest: /etc/samba/smb.conf
+    mode: "0644"
+    validate: testparm -s %s
+  notify: Reload smbd
+
+# Only SMB on 445: no NetBIOS (nmbd); discovery and name resolution come from wsdd2
+- name: NetBIOS daemon off
+  ansible.builtin.systemd_service:
+    name: nmbd
+    enabled: false
+    state: stopped
+  # check mode cannot manage units of packages it only pretended to install
+  when: not (ansible_check_mode and _samba_packages is changed)
+
+# wsdd2 without options answers WS-Discovery (Windows "Network") and LLMNR (\\samba by name).
+# Debian's unit reads no options file.
+- name: Services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [smbd, wsdd2]
+  when: not (ansible_check_mode and _samba_packages is changed)
+
+# ---------------------------------------------------------------- firewall
+- name: Firewall (LAN + VPN only)
+  ansible.builtin.include_role:
+    name: host_firewall
+  vars:
+    host_firewall_allowed_cidrs: "{{ samba_allowed_cidrs }}"
+    # 445 SMB; 3702 WS-Discovery; 5355 LLMNR
+    host_firewall_lan_tcp_ports: [445, 3702, 5355]
+    host_firewall_lan_udp_ports: [3702, 5355]

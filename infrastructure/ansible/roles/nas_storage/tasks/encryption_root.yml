@@ -1,0 +1,126 @@
+---
+- name: Key file of {{ _nas_storage_root.dataset }}
+  ansible.builtin.set_fact:
+    _nas_storage_key_file: "{{ nas_storage_key_dir }}/{{ _nas_storage_root.dataset | replace('/', '_') }}.key"
+
+- name: Read the dataset {{ _nas_storage_root.dataset }}
+  ansible.builtin.command: zfs get -H -p -o property,value encryption,encryptionroot,keylocation,keystatus,mounted {{ _nas_storage_root.dataset }}
+  register: _nas_storage_ds
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Current state of {{ _nas_storage_root.dataset }}
+  ansible.builtin.set_fact:
+    _nas_storage_ds_props: "{{ dict(_nas_storage_ds.stdout_lines | map('split', '\t') | list) if _nas_storage_ds.rc == 0 else {} }}"
+
+# An existing dataset must be the encryption root and point at this key file – never re-key
+- name: Ensure the existing dataset is an encryption root with this key file – {{ _nas_storage_root.dataset }}
+  ansible.builtin.assert:
+    that:
+      - _nas_storage_ds_props.encryption != 'off'
+      - _nas_storage_ds_props.encryptionroot == _nas_storage_root.dataset
+      - _nas_storage_ds_props.keylocation == 'file://' ~ _nas_storage_key_file
+    fail_msg: >-
+      {{ _nas_storage_root.dataset }} exists but is not encrypted with {{ _nas_storage_key_file }}
+      ({{ _nas_storage_ds_props }}). Not changed automatically – move its data and re-create it.
+    quiet: true
+  when: _nas_storage_ds.rc == 0
+
+- name: Check for the key file of {{ _nas_storage_root.dataset }}
+  ansible.builtin.stat:
+    path: "{{ _nas_storage_key_file }}"
+  register: _nas_storage_key_stat
+
+- name: Read the key file of {{ _nas_storage_root.dataset }}
+  ansible.builtin.slurp:
+    src: "{{ _nas_storage_key_file }}"
+  register: _nas_storage_key_have
+  when: _nas_storage_key_stat.stat.exists
+  no_log: true
+
+# The key on the node is the one the data is encrypted with: a different SOPS key is a mistake
+# (wrong secrets file) – never overwrite it
+- name: Compare the SOPS key with the node's key file – {{ _nas_storage_root.dataset }}
+  ansible.builtin.set_fact:
+    _nas_storage_key_same: "{{ (_nas_storage_key_have.content | b64decode | trim) == _nas_storage_root.key }}"
+  when: _nas_storage_key_stat.stat.exists
+  no_log: true
+
+- name: Ensure SOPS and the node use the same key for {{ _nas_storage_root.dataset }}
+  ansible.builtin.assert:
+    that: _nas_storage_key_same | bool
+    fail_msg: >-
+      {{ _nas_storage_key_file }} differs from the key in SOPS. The data is encrypted with the file's key:
+      find out which one is right and fix the other by hand.
+    quiet: true
+  when: _nas_storage_key_stat.stat.exists
+
+# Key file missing for an existing, unlocked dataset (e.g. deleted by hand): the SOPS key cannot
+# be checked against it without locking the data – stop instead of writing an unverified key
+- name: Ensure an unlocked dataset still has its key file – {{ _nas_storage_root.dataset }}
+  ansible.builtin.assert:
+    that: _nas_storage_key_stat.stat.exists or _nas_storage_ds.rc != 0 or _nas_storage_ds_props.keystatus != 'available'
+    fail_msg: >-
+      {{ _nas_storage_root.dataset }} is unlocked but {{ _nas_storage_key_file }} is missing. Restore
+      the file by hand (verify the SOPS key first: `zfs unload-key` is only possible with the
+      datasets unmounted) – it is not written unverified.
+    quiet: true
+
+- name: Write the key file of {{ _nas_storage_root.dataset }}
+  ansible.builtin.copy:
+    dest: "{{ _nas_storage_key_file }}"
+    content: "{{ _nas_storage_root.key }}"
+    owner: root
+    group: root
+    mode: "0400"
+  when: not _nas_storage_key_stat.stat.exists
+  register: _nas_storage_key_written
+  no_log: true
+
+# A locked existing dataset (e.g. pool imported on a reinstalled node): the dry run proves the
+# SOPS key opens it before anything relies on the new file
+- name: Verify the written key against the locked dataset – {{ _nas_storage_root.dataset }}
+  ansible.builtin.command: zfs load-key -n {{ _nas_storage_root.dataset }}
+  register: _nas_storage_key_check
+  changed_when: false
+  failed_when: false
+  when: _nas_storage_key_written is changed and _nas_storage_ds.rc == 0
+
+- name: Remove a key file that does not open the dataset – {{ _nas_storage_root.dataset }}
+  ansible.builtin.file:
+    path: "{{ _nas_storage_key_file }}"
+    state: absent
+  when: _nas_storage_key_check.rc | default(0) != 0
+
+- name: Ensure the SOPS key opens the dataset – {{ _nas_storage_root.dataset }}
+  ansible.builtin.assert:
+    that: _nas_storage_key_check.rc | default(0) == 0
+    fail_msg: "The key from SOPS does not open {{ _nas_storage_root.dataset }} – wrong secrets file? Nothing was changed."
+    quiet: true
+
+- name: Create the encryption root {{ _nas_storage_root.dataset }}
+  ansible.builtin.command:
+    argv:
+      - zfs
+      - create
+      - -o
+      - encryption=aes-256-gcm
+      - -o
+      - keyformat=hex
+      - -o
+      - keylocation=file://{{ _nas_storage_key_file }}
+      - "{{ _nas_storage_root.dataset }}"
+  when: _nas_storage_ds.rc != 0
+  changed_when: true
+
+- name: Load the key of {{ _nas_storage_root.dataset }}
+  ansible.builtin.command: zfs load-key {{ _nas_storage_root.dataset }}
+  when: _nas_storage_ds.rc == 0 and _nas_storage_ds_props.keystatus == 'unavailable'
+  changed_when: true
+
+# `zfs mount -a` mounts the root and every descendant (the shares) whose key is now loaded
+- name: Mount the datasets under {{ _nas_storage_root.dataset }}
+  ansible.builtin.command: zfs mount -a
+  when: _nas_storage_ds.rc == 0 and (_nas_storage_ds_props.keystatus == 'unavailable' or _nas_storage_ds_props.mounted == 'no')
+  changed_when: true

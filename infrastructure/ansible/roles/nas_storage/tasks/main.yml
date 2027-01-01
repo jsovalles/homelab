@@ -1,0 +1,107 @@
+---
+# Only dataset names leave the no_log task: the assert can then show them without any key
+- name: Find encryption roots with a missing or malformed key
+  ansible.builtin.set_fact:
+    _nas_storage_bad_keys: >-
+      {{ nas_storage_encryption_roots | rejectattr('key', 'defined') | map(attribute='dataset') | list
+         + nas_storage_encryption_roots | selectattr('key', 'defined')
+           | rejectattr('key', 'match', '^[0-9a-f]{64}$') | map(attribute='dataset') | list }}
+  no_log: true
+
+- name: Check the encryption keys
+  ansible.builtin.assert:
+    that: _nas_storage_bad_keys | length == 0
+    fail_msg: "{{ _nas_storage_bad_keys | join(', ') }}: the key must be 64 lowercase hex characters (SOPS) – see docs/nas.md."
+    quiet: true
+
+- name: Key directory
+  ansible.builtin.file:
+    path: "{{ nas_storage_key_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Encryption roots
+  ansible.builtin.include_tasks: encryption_root.yml
+  loop: "{{ nas_storage_encryption_roots }}"
+  loop_control:
+    loop_var: _nas_storage_root
+    label: "{{ _nas_storage_root.dataset }}"
+
+# OpenZFS mounts at boot but does not load keys from files: this runs between the pool import
+# and `zfs mount -a`, so encrypted datasets (and the containers bind-mounting them) come up
+# without a prompt
+- name: Script loading file-based keys
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/zfs-load-file-keys
+    mode: "0755"
+    content: |
+      #!/bin/bash
+      # Managed by Ansible (role nas_storage)
+      # Load the key of every encrypted dataset whose key is in a file and not loaded yet.
+      # Any failure exits non-zero: systemd shows the unlock as failed.
+      set -o pipefail
+      rc=0
+      # Encryption roots only: loading one unlocks all datasets that inherit its key
+      list=$(zfs list -H -t filesystem -o name,encryptionroot,keystatus,keylocation) || exit 1
+      while IFS=$'\t' read -r ds root status loc; do
+        if [ "$ds" = "$root" ] && [ "$status" = unavailable ] && [ "${loc#file://}" != "$loc" ]; then
+          zfs load-key "$ds" || { echo "zfs-load-file-keys: could not load the key of $ds" >&2; rc=1; }
+        fi
+      done <<<"$list"
+      exit "$rc"
+
+- name: Boot unit loading file-based keys
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/zfs-load-file-keys.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Load ZFS encryption keys from files (homelab)
+      DefaultDependencies=no
+      After=zfs-import.target
+      Before=zfs-mount.service
+      Requires=zfs-import.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/zfs-load-file-keys
+
+      [Install]
+      WantedBy=zfs-mount.service
+  register: _nas_storage_unit
+  notify: Reload systemd
+
+- name: Enable the key unit
+  ansible.builtin.systemd_service:
+    name: zfs-load-file-keys.service
+    enabled: true
+    daemon_reload: true
+  # check mode cannot enable a unit it only pretended to install
+  when: not (_nas_storage_unit is changed and (ansible_check_mode or homelab_env | default('prod') != 'prod'))
+
+# ---------------------------------------------------------------- snapshots
+- name: Snapshots
+  when: nas_storage_snapshots | length > 0
+  block:
+    - name: Install sanoid
+      ansible.builtin.apt:
+        name: sanoid
+        state: present
+        cache_valid_time: 3600
+      register: _nas_storage_sanoid_pkg
+
+    - name: Sanoid configuration
+      ansible.builtin.template:
+        src: sanoid.conf.j2
+        dest: /etc/sanoid/sanoid.conf
+        mode: "0644"
+
+    - name: Sanoid timer
+      ansible.builtin.systemd_service:
+        name: sanoid.timer
+        enabled: true
+        state: started
+      when: not (_nas_storage_sanoid_pkg is changed and (ansible_check_mode or homelab_env | default('prod') != 'prod'))

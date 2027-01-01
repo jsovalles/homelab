@@ -1,5 +1,100 @@
 ---
 # Runs from the container's play; every task acts on its Proxmox node (proxmox_node, pct/zfs).
+# A missing parent would be created implicitly – unencrypted, even where an encryption root was
+# meant to be (e.g. main/secure, role nas_storage). Parents other than the pool must exist.
+- name: Read the parent datasets
+  ansible.builtin.command: zfs list -H -o name {{ item }}
+  loop: "{{ lxc_mounts_list | map(attribute='dataset') | select('search', '/.*/') | map('regex_replace', '/[^/]+$', '') | unique | list }}"
+  register: _lxc_mounts_parents
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Ensure the parent datasets exist
+  ansible.builtin.assert:
+    that: item.rc == 0
+    fail_msg: >-
+      Parent dataset {{ item.item }} does not exist on {{ proxmox_node }}. It is not created here
+      (it would be unencrypted): create it first – encryption roots come from `make pve-host`
+      (role nas_storage).
+    quiet: true
+  loop: "{{ _lxc_mounts_parents.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# Shares that must be encrypted name their encryption root: it has to be encrypted, its own root
+# and unlocked – also when `make lxc-apps` runs without `make pve-host` (role nas_storage) first
+- name: Read the encryption roots
+  ansible.builtin.command: zfs get -H -o value encryption,encryptionroot,keystatus {{ item }}
+  loop: "{{ lxc_mounts_list | selectattr('encryption_root', 'defined') | map(attribute='encryption_root') | select | unique | list }}"
+  register: _lxc_mounts_enc_roots
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Ensure the encryption roots are encrypted and unlocked
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout_lines[0] != 'off'
+      - item.stdout_lines[1] == item.item
+      - item.stdout_lines[2] == 'available'
+    fail_msg: >-
+      {{ item.item }} must be an unlocked encryption root on {{ proxmox_node }}
+      ({{ item.stdout_lines | default([]) | join(', ') or 'missing' }}) – run `make pve-host` (role nas_storage).
+    quiet: true
+  loop: "{{ _lxc_mounts_enc_roots.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Read the encryption root of existing encrypted-share datasets
+  ansible.builtin.command: zfs get -H -o value encryptionroot {{ item.dataset }}
+  loop: "{{ lxc_mounts_list | selectattr('encryption_root', 'defined') | selectattr('encryption_root') | list }}"
+  loop_control:
+    label: "{{ item.dataset }}"
+  register: _lxc_mounts_ds_enc
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ proxmox_node }}"
+
+# A new dataset inherits the encryption root of its parent: it has to sit below the declared root
+# and its parent must belong to that root (catches main/private and nested foreign roots)
+- name: Read the encryption root of the encrypted-share parents
+  ansible.builtin.command: zfs get -H -o value encryptionroot {{ item.dataset | regex_replace('/[^/]+$', '') }}
+  loop: "{{ lxc_mounts_list | selectattr('encryption_root', 'defined') | selectattr('encryption_root') | list }}"
+  loop_control:
+    label: "{{ item.dataset }}"
+  register: _lxc_mounts_parent_enc
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Ensure encrypted-share datasets sit below their encryption root
+  ansible.builtin.assert:
+    that:
+      - item.item.dataset.startswith(item.item.encryption_root ~ '/')
+      - item.rc == 0 and item.stdout == item.item.encryption_root
+    fail_msg: >-
+      {{ item.item.dataset }} would not be encrypted by {{ item.item.encryption_root }} (parent's
+      encryption root: '{{ item.stdout | default('') }}').
+    quiet: true
+  loop: "{{ _lxc_mounts_parent_enc.results }}"
+  loop_control:
+    label: "{{ item.item.dataset }}"
+
+- name: Ensure existing datasets use their encryption root
+  ansible.builtin.assert:
+    that: item.rc != 0 or item.stdout == item.item.encryption_root
+    fail_msg: "{{ item.item.dataset }} exists but is not encrypted by {{ item.item.encryption_root }} ({{ item.stdout }})."
+    quiet: true
+  loop: "{{ _lxc_mounts_ds_enc.results }}"
+  loop_control:
+    label: "{{ item.item.dataset }}"
+
 - name: Datasets on the node
   community.general.zfs:
     name: "{{ item.dataset }}"
@@ -118,6 +213,113 @@
       ansible.builtin.command: pct set {{ proxmox_vmid }} --protection 1
       when: _lxc_mounts_protected | bool
       changed_when: true
+
+# A dataset that failed to mount at boot (or whose pool is missing) leaves its empty directory
+# on the parent filesystem; Proxmox would bind that directory and the app would write next to
+# the dataset. A per-container hook (test containers never touch production hooks) refuses the
+# start unless every dataset it binds is mounted. The list is baked into the script:
+# - managed mounts: the desired dataset of each slot (mp0…mpN-1, just set above)
+# - other slots still configured (e.g. removed from `mounts`, not yet from the container): their
+#   dataset from the node, or from the previous script if its pool is unavailable right now
+# Hand-made directory binds are not datasets and are ignored. No datasets left: no hook.
+- name: Read the ZFS mountpoints on the node
+  ansible.builtin.command: zfs list -H -o name,mountpoint -t filesystem
+  register: _lxc_mounts_zfs_mps
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Read the previous pre-start check script
+  ansible.builtin.slurp:
+    src: /usr/local/sbin/lxc-mounts-check-{{ proxmox_vmid }}
+  register: _lxc_mounts_old_hook
+  failed_when: false
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Datasets checked before the container starts
+  ansible.builtin.set_fact:
+    # [dataset, path] pairs
+    _lxc_mounts_checked: >-
+      {%- set by_path = {} -%}
+      {%- for l in _lxc_mounts_zfs_mps.stdout_lines -%}
+      {%-   set f = l.split('\t') -%}
+      {%-   set _ = by_path.update({f[1]: f[0]}) -%}
+      {%- endfor -%}
+      {%- set old = {} -%}
+      {%- for l in (_lxc_mounts_old_hook.content | default('') | b64decode).splitlines() if l is match("check '") -%}
+      {%-   set f = l.split("'") -%}
+      {%-   set _ = old.update({f[3]: f[1]}) -%}
+      {%- endfor -%}
+      {%- set out = [] -%}
+      {%- for r in _lxc_mounts_mountpoints.results if r.rc == 0 and r.stdout.startswith('/') -%}
+      {%-   set _ = out.append([r.item.dataset, r.stdout]) -%}
+      {%- endfor -%}
+      {%- for l in _lxc_mounts_config.stdout_lines if l is match('mp[0-9]+: /') -%}
+      {%-   set slot = l.split(':', 1)[0][2:] | int -%}
+      {%-   set src = l.split(': ', 1)[1].split(',')[0] -%}
+      {%-   set ds = by_path.get(src, old.get(src, '')) -%}
+      {%-   if slot >= lxc_mounts_list | length and ds and [ds, src] not in out -%}
+      {%-     set _ = out.append([ds, src]) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Container pre-start check script
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/lxc-mounts-check-{{ proxmox_vmid }}
+    owner: root
+    group: root
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (role lxc_mounts): LXC pre-start hook of container {{ proxmox_vmid }}.
+      fail() { echo "lxc-mounts-check: $1 – not starting {{ proxmox_vmid }}" >&2; exit 1; }
+      check() {
+        [ "$(zfs get -H -o value mounted "$1" 2>/dev/null)" = yes ] || fail "dataset $1 is not mounted"
+        mountpoint -q "$2" || fail "$2 is not a mount point"
+      }
+      {% for ds, path in _lxc_mounts_checked %}
+      check '{{ ds }}' '{{ path }}'
+      {% endfor %}
+      exit 0
+  when: _lxc_mounts_checked | length > 0
+  delegate_to: "{{ proxmox_node }}"
+
+# Raw lxc.* keys go in the main section (before any [snapshot]); pmxcfs refuses renames: cat >.
+# Replaces an older lxc-mounts-check entry instead of adding a second one, and removes it when
+# no dataset is bound anymore.
+- name: Container pre-start hook
+  ansible.builtin.shell: |
+    set -euo pipefail
+    conf=/etc/pve/lxc/{{ proxmox_vmid }}.conf
+    # the per-guest config lock of Proxmox (PVE::LXC::Config), held for the read-modify-write
+    mkdir -p /run/lock/lxc
+    exec 9>/run/lock/lxc/pve-config-{{ proxmox_vmid }}.lock
+    flock -w 60 9
+    want={{ (_lxc_mounts_checked | length > 0) | ternary('yes', 'no') }}
+    line='lxc.hook.pre-start: /usr/local/sbin/lxc-mounts-check-{{ proxmox_vmid }}'
+    main=$(sed '/^\[/q' "$conf")
+    n=$(grep -c 'lxc-mounts-check' <<<"$main" || true)
+    if [ "$want" = yes ] && grep -qxF "$line" <<<"$main" && [ "$n" = 1 ]; then echo present; exit 0; fi
+    if [ "$want" = no ] && [ "$n" = 0 ]; then echo absent; exit 0; fi
+    new=$(awk -v l="$line" -v want="$want" '
+      !d && /^lxc\.hook\.pre-start: \/usr\/local\/sbin\/lxc-mounts-check/ { next }
+      !d && /^\[/ { if (want == "yes") print l; d=1 } { print }
+      END { if (!d && want == "yes") print l }' "$conf")
+    printf '%s\n' "$new" | cat > "$conf"
+    echo changed
+  args:
+    executable: /bin/bash
+  register: _lxc_mounts_hook
+  changed_when: "'changed' in _lxc_mounts_hook.stdout"
+  delegate_to: "{{ proxmox_node }}"
+
+- name: Remove the unused pre-start check script
+  ansible.builtin.file:
+    path: /usr/local/sbin/lxc-mounts-check-{{ proxmox_vmid }}
+    state: absent
+  when: _lxc_mounts_checked | length == 0
+  delegate_to: "{{ proxmox_node }}"
 
 # Mount point changes on a running container stay pending until a restart – also those from an
 # earlier run that stopped before its restart

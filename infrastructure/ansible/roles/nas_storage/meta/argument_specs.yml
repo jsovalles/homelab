@@ -1,0 +1,8 @@
+---
+argument_specs:
+  main:
+    short_description: "NAS storage on a Proxmox node: encrypted ZFS datasets (key from SOPS, unlocked at boot) and sanoid snapshots."
+    options:
+      nas_storage_encryption_roots: {type: list, elements: dict, description: "Encrypted datasets: dataset, key (64-char hex from SOPS)"}
+      nas_storage_snapshots: {type: list, elements: dict, description: "Snapshot policies: dataset, recursive, hourly, daily, monthly"}
+      nas_storage_key_dir: {type: path, description: "Directory for the key files (root only)"}

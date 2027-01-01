@@ -1,0 +1,10 @@
+---
+argument_specs:
+  main:
+    short_description: "Samba file server in an LXC: SMB3-only shares on bind-mounted ZFS datasets, users from SOPS, LAN/VPN only."
+    options:
+      samba_users: {type: list, elements: dict, description: "Accounts: name, uid (owns the datasets)"}
+      samba_shares: {type: list, elements: dict, description: "Shares: name, path, users, snapshots, comment"}
+      samba_allowed_cidrs: {type: list, elements: str, description: "Client networks allowed (LAN + VPN)"}
+      samba_store_secrets: {type: bool, description: "Write generated passwords to SOPS (production)"}
+      samba_sops_file: {type: path, description: "SOPS file for the passwords"}
