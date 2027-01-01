@@ -122,7 +122,7 @@ lxcs = {
 
 # Storage: "local" until PBS is registered (make lxc-apps), then "pbs" (docs/nas.md)
 backup_job = {
-  storage      = "local"
+  storage      = "pbs"
   schedule     = "02:00"
   keep_daily   = 7
   keep_weekly  = 4

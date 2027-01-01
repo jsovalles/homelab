@@ -93,6 +93,15 @@
         cache_valid_time: 3600
       register: _nas_storage_sanoid_pkg
 
+    # Debian's package ships only an example config, no /etc/sanoid
+    - name: Sanoid configuration directory
+      ansible.builtin.file:
+        path: /etc/sanoid
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
     - name: Sanoid configuration
       ansible.builtin.template:
         src: sanoid.conf.j2
