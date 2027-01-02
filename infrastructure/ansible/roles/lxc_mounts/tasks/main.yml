@@ -177,6 +177,27 @@
   when: _lxc_mounts_extra | length > 0
   changed_when: true
 
+# Device owners are groups inside the container (e.g. render for /dev/dri): their gid can differ
+# from the node's, so it is read where the device is used
+- name: Read the gids of the device groups in the container
+  ansible.builtin.getent:
+    database: group
+    key: "{{ item }}"
+  loop: "{{ lxc_mounts_devices | map(attribute='group') | unique | list }}"
+  register: _lxc_mounts_dev_groups
+
+- name: Devices beyond the configured list (removed from terraform.tfvars or added by hand)
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} has {{ _lxc_mounts_extra_dev }} – not in `devices`. Remove with
+      `pct set {{ proxmox_vmid }} -delete <devN>` if it is no longer needed.
+  vars:
+    _lxc_mounts_extra_dev: >-
+      {{ _lxc_mounts_config.stdout_lines | select('match', '^dev[0-9]+:') | map('regex_replace', ':.*', '')
+         | reject('in', range(lxc_mounts_devices | length) | map('regex_replace', '^', 'dev') | list) | list }}
+  when: _lxc_mounts_extra_dev | length > 0
+  changed_when: true
+
 # mp<index> follows the list order: the list in terraform.tfvars is the source of truth
 - name: Mount points to add or change
   ansible.builtin.set_fact:
@@ -188,11 +209,18 @@
       {%-     set _ = todo.append({'slot': 'mp' ~ loop.index0, 'value': want.split(': ', 1)[1], 'dataset': m.dataset}) -%}
       {%-   endif -%}
       {%- endfor -%}
+      {%- for d in lxc_mounts_devices -%}
+      {%-   set gid = (_lxc_mounts_dev_groups.results | selectattr('item', 'equalto', d.group) | first).ansible_facts.getent_group[d.group][1] -%}
+      {%-   set want = 'dev' ~ loop.index0 ~ ': ' ~ d.path ~ ',gid=' ~ gid -%}
+      {%-   if want not in _lxc_mounts_config.stdout_lines -%}
+      {%-     set _ = todo.append({'slot': 'dev' ~ loop.index0, 'value': want.split(': ', 1)[1], 'dataset': d.path}) -%}
+      {%-   endif -%}
+      {%- endfor -%}
       {{ todo }}
     # Proxmox refuses mount point changes on protected guests (protect_guests)
     _lxc_mounts_protected: "{{ 'protection: 1' in _lxc_mounts_config.stdout_lines }}"
 
-- name: Bind mounts
+- name: Bind mounts and devices
   when: _lxc_mounts_todo | length > 0
   delegate_to: "{{ proxmox_node }}"
   block:
@@ -201,7 +229,7 @@
       when: _lxc_mounts_protected | bool
       changed_when: true
 
-    - name: Bind mounts (pct set)
+    - name: Bind mounts and devices (pct set)
       ansible.builtin.command: pct set {{ proxmox_vmid }} -{{ item.slot }} {{ item.value }}
       loop: "{{ _lxc_mounts_todo }}"
       loop_control:
@@ -321,7 +349,7 @@
   when: _lxc_mounts_checked | length == 0
   delegate_to: "{{ proxmox_node }}"
 
-# Mount point changes on a running container stay pending until a restart – also those from an
+# Mount point and device changes on a running container stay pending until a restart – also those from an
 # earlier run that stopped before its restart
 - name: Read pending mount point changes
   ansible.builtin.command: pct pending {{ proxmox_vmid }}
@@ -330,11 +358,11 @@
   check_mode: false
   delegate_to: "{{ proxmox_node }}"
 
-- name: Restart the container to apply the mount points
+- name: Restart the container to apply the mount points and devices
   ansible.builtin.command: pct reboot {{ proxmox_vmid }}
   when: >-
     not ansible_check_mode and
-    (_lxc_mounts_set is changed or _lxc_mounts_pending.stdout_lines | select('match', '^(new|del) mp[0-9]+:') | list | length > 0)
+    (_lxc_mounts_set is changed or _lxc_mounts_pending.stdout_lines | select('match', '^(new|del) (mp|dev)[0-9]+:') | list | length > 0)
   register: _lxc_mounts_reboot
   changed_when: true
   delegate_to: "{{ proxmox_node }}"

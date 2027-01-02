@@ -232,6 +232,11 @@ variable "lxcs" {
       # Encrypted parent the dataset must live under (checked before it is created)
       encryption_root = optional(string)
     })), [])
+    # Host devices passed through (root-only: role lxc_mounts), owned by `group` inside the container
+    devices = optional(list(object({
+      path  = string
+      group = optional(string, "root")
+    })), [])
     ansible = optional(object({ groups = list(string), vars = optional(any, {}) }), { groups = [] })
   }))
   default = {}
