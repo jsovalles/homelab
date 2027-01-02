@@ -52,12 +52,14 @@
 - name: Web UI login settings
   when: _arr_qbt_keys.stdout | default('{}') | from_json | length > 0
   block:
+    # it must really be stopped, or it overwrites the file on exit (the unit file exists by now;
+    # a fresh one needs the reload)
     - name: Stop qBittorrent for the settings change
       ansible.builtin.systemd_service:
         name: qbittorrent
         state: stopped
-      # the unit is new on a fresh container
-      failed_when: false
+        daemon_reload: true
+      when: not ansible_check_mode
 
     - name: Write the Web UI login settings
       community.general.ini_file:

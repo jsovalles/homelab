@@ -129,6 +129,7 @@
         body_format: json
         body: {LibraryOptions: {}}
         status_code: [200, 204]
+      no_log: true # admin token in the headers
       loop: "{{ jellyfin_libraries | rejectattr('name', 'in', _jellyfin_folders.json | map(attribute='Name') | list) | list }}"
       loop_control:
         label: "{{ item.name }}"
@@ -153,3 +154,4 @@
         status_code: [200, 204]
       when: _jellyfin_encoding.json | combine(_jellyfin_encoding_want) != _jellyfin_encoding.json
       changed_when: true
+      no_log: true # admin token in the headers

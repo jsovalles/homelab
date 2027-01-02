@@ -4,4 +4,4 @@
     name: jellyfin
     state: restarted
   # the unit does not exist yet when check mode only simulated the install
-  when: not (ansible_check_mode and _jellyfin_packages is changed)
+  when: not _jellyfin_absent | default(false) | bool

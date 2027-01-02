@@ -40,9 +40,9 @@ scope_from_files() {
       infrastructure/ansible/playbooks/04-*|infrastructure/ansible/playbooks/9[0-9]-*|\
       infrastructure/ansible/roles/docker/*|infrastructure/ansible/roles/traefik/*|\
       infrastructure/ansible/roles/homelab_stack/*)                          s[docker]=1 ;;
-      infrastructure/ansible/roles/host_firewall/*)                          s[docker]=1; s[samba]=1 ;;
-      # routes (Docker VM) and the Hermes firewall both come from the catalog
-      infrastructure/ansible/inventory/group_vars/all/services.yml)        s[docker]=1; s[hermes]=1 ;;
+      infrastructure/ansible/roles/host_firewall/*)                          s[docker]=1; s[samba]=1; s[jellyfin]=1; s[arr]=1 ;;
+      # routes (Docker VM) and the Hermes/media firewalls come from the catalog
+      infrastructure/ansible/inventory/group_vars/all/services.yml)        s[docker]=1; s[hermes]=1; s[jellyfin]=1; s[arr]=1 ;;
       infrastructure/ansible/roles/ssh_access/*|infrastructure/ansible/roles/console_access/*) s[docker]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/base/*)                                   s[docker]=1; s[lxc]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/gotify/*)                                 s[gotify]=1 ;;

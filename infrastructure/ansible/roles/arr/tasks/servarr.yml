@@ -7,6 +7,23 @@
   register: _arr_installed
   failed_when: false
 
+# The apps migrate their database forward only: an older pin would break it
+- name: Ensure the pin does not downgrade {{ _arr_app.name }}
+  ansible.builtin.assert:
+    that: (_arr_app.version | regex_replace('^v', '')) is version(_arr_installed_version | regex_replace('^v', ''), '>=', version_type='loose')
+    fail_msg: >-
+      {{ _arr_app.name }} {{ _arr_installed_version }} is installed; the pin {{ _arr_app.version }} is older and
+      cannot read its migrated database. Pin {{ _arr_installed_version }} or newer.
+    quiet: true
+  vars:
+    _arr_installed_version: "{{ _arr_installed.content | default('') | b64decode | trim }}"
+  when: _arr_installed_version | length > 0
+
+- name: Read the unit file of {{ _arr_app.name }}
+  ansible.builtin.stat:
+    path: /etc/systemd/system/{{ _arr_app.name }}.service
+  register: _arr_unit
+
 - name: Remember a pending install (check mode)
   ansible.builtin.set_fact:
     _arr_fresh: true
@@ -28,12 +45,12 @@
     - name: Replace the program of {{ _arr_app.name }}
       when: not ansible_check_mode
       block:
+        # never replace the program under a running app (a fresh container has no unit yet)
         - name: Stop {{ _arr_app.name }}
           ansible.builtin.systemd_service:
             name: "{{ _arr_app.name }}"
             state: stopped
-          # no unit yet on a fresh container
-          failed_when: false
+          when: _arr_unit.stat.exists
 
         - name: Remove the previous program of {{ _arr_app.name }}
           ansible.builtin.file:
