@@ -6,7 +6,7 @@
   tags: [lxc]
   vars:
     # App tags (e.g. --tags pbs) select the hosts running that app only, mounts included
-    _lxc_app_tags: [gotify, pbs, samba]
+    _lxc_app_tags: [arr, gotify, jellyfin, pbs, samba]
     _lxc_app_selected: >-
       {{ (ansible_run_tags | intersect(_lxc_app_tags) | length == 0) or (lxc_app | default('') in ansible_run_tags) }}
   pre_tasks:

@@ -1,0 +1,27 @@
+---
+# Web UI / API port (catalog entry `jellyfin` in services.yml)
+jellyfin_port: "{{ homelab_service_port['jellyfin'] }}"
+# Group owning the media (terraform.tfvars `mounts` gid, same as Samba's user): jellyfin joins it
+jellyfin_media_group: media
+jellyfin_media_gid: 1000
+# Bind-mounted misc/media (read-only here): the layout is shared with role arr
+jellyfin_media_root: /srv/media
+# Libraries created when missing (never edited or deleted here); `dir` below jellyfin_media_root
+jellyfin_libraries:
+  - { name: Movies, type: movies, dir: library/movies }
+  - { name: Shows, type: tvshows, dir: library/tv }
+# Admin account of the first-run wizard; password from SOPS (jellyfin_admin_password),
+# generated there when missing
+jellyfin_admin_user: admin
+# Hardware transcoding: Intel Quick Sync on the passed-through render node (terraform.tfvars `devices`)
+jellyfin_hwaccel: qsv
+jellyfin_render_device: /dev/dri/renderD128
+# Codecs the iGPU decodes (12th gen+ Intel: up to AV1)
+jellyfin_hw_decoding_codecs: [h264, hevc, mpeg2video, vc1, vp8, vp9, av1]
+# Clients allowed on the Jellyfin port and discovery (LAN + VPN; TV apps connect directly)
+jellyfin_allowed_cidrs: "{{ [lan_cidr] + (traefik_extra_allowed_cidrs | default([])) }}"
+# Production: a generated password goes to SOPS. The test container never writes there.
+jellyfin_store_secrets: true
+jellyfin_sops_file: "{{ inventory_dir }}/group_vars/all/secrets.sops.yaml"
+# Unprivileged containers: container uid/gid N is host uid/gid jellyfin_id_offset + N
+jellyfin_id_offset: 100000

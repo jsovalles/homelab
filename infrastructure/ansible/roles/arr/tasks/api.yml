@@ -1,0 +1,113 @@
+---
+# ---------------------------------------------------------------- Servarr logins
+- name: Wait for the Servarr apps
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ item.port }}/ping"
+  loop: "{{ arr_apps }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: _arr_ping
+  until: _arr_ping.status == 200
+  retries: 30
+  delay: 5
+  check_mode: false
+
+# Forms login: a redirect to the UI means the password is set, back to the login page means not
+- name: Check the admin logins
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ item.port }}/login"
+    method: POST
+    body_format: form-urlencoded
+    body: {username: "{{ arr_admin_user }}", password: "{{ _arr_secrets.admin_password }}"}
+    follow_redirects: none
+    status_code: [302, 303]
+  loop: "{{ arr_apps }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: _arr_logins
+  check_mode: false
+  no_log: true
+
+- name: Read the host settings where the login fails
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ item.item.port }}/api/{{ _arr_api_version[item.item.name] }}/config/host"
+    headers: {X-Api-Key: "{{ _arr_secrets[item.item.name ~ '_api_key'] }}"}
+  loop: "{{ _arr_logins.results | selectattr('location', 'search', 'loginFailed') | list }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  register: _arr_hosts
+  check_mode: false
+  no_log: true
+
+- name: Set the admin logins
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ item.item.item.port }}/api/{{ _arr_api_version[item.item.item.name] }}/config/host/{{ item.json.id }}"
+    method: PUT
+    headers: {X-Api-Key: "{{ _arr_secrets[item.item.item.name ~ '_api_key'] }}"}
+    body_format: json
+    body: >-
+      {{ item.json | combine({'authenticationMethod': 'forms', 'authenticationRequired': 'enabled',
+         'username': arr_admin_user, 'password': _arr_secrets.admin_password,
+         'passwordConfirmation': _arr_secrets.admin_password}) }}
+    status_code: [200, 202]
+  loop: "{{ _arr_hosts.results }}"
+  loop_control:
+    label: "{{ item.item.item.name }}"
+  changed_when: true
+  no_log: true
+
+# ---------------------------------------------------------------- qBittorrent
+- name: Wait for the qBittorrent Web UI
+  ansible.builtin.uri:
+    url: "{{ _arr_qbittorrent_url }}/api/v2/app/version"
+    status_code: [200, 403]
+  register: _arr_qbt_up
+  until: _arr_qbt_up.status in [200, 403]
+  retries: 30
+  delay: 2
+  check_mode: false
+
+- name: Log in to qBittorrent
+  ansible.builtin.uri:
+    url: "{{ _arr_qbittorrent_url }}/api/v2/auth/login"
+    method: POST
+    body_format: form-urlencoded
+    body: {username: "{{ arr_admin_user }}", password: "{{ _arr_secrets.qbittorrent_password }}"}
+    return_content: true
+  register: _arr_qbt_login
+  failed_when: _arr_qbt_login.content | trim != 'Ok.'
+  check_mode: false
+  no_log: true
+
+- name: Read the qBittorrent preferences
+  ansible.builtin.uri:
+    url: "{{ _arr_qbittorrent_url }}/api/v2/app/preferences"
+    headers: {Cookie: "{{ _arr_qbt_login.cookies_string }}"}
+  register: _arr_qbt_prefs
+  check_mode: false
+  no_log: true
+
+- name: QBittorrent preferences
+  ansible.builtin.uri:
+    url: "{{ _arr_qbittorrent_url }}/api/v2/app/setPreferences"
+    method: POST
+    headers: {Cookie: "{{ _arr_qbt_login.cookies_string }}"}
+    body_format: form-urlencoded
+    body: {json: "{{ _arr_qbittorrent_prefs | to_json }}"}
+  when: _arr_qbittorrent_prefs | dict2items | reject('in', _arr_qbt_prefs.json | dict2items | list) | list | length > 0
+  changed_when: true
+  no_log: true
+
+# ---------------------------------------------------------------- library and download client
+# Created when missing (by name/path), never edited: changed passwords need the UI or a new entry
+- name: Library and download client of the media apps
+  ansible.builtin.include_tasks: media_app.yml
+  loop: "{{ arr_apps | selectattr('name', 'in', arr_categories) | list }}"
+  loop_control:
+    loop_var: _arr_app
+    label: "{{ _arr_app.name }}"
+
+# ---------------------------------------------------------------- Prowlarr → Sonarr/Radarr
+- name: Indexer sync from Prowlarr
+  ansible.builtin.include_tasks: prowlarr.yml
+  when: arr_apps | selectattr('name', 'equalto', 'prowlarr') | list | length > 0

@@ -28,6 +28,10 @@ terraform:
                 ip: ENC[AES256_GCM,data:4wycnpcm3JWiwYdO,iv:11oaCB8fKZ8l9gclkr5ARKvO6FcqDBoGSUd2rhSLDj0=,tag:PNgPlOVgIQoZlFmDFEQ7Ng==,type:str]
             samba:
                 ip: ENC[AES256_GCM,data:iOpEEoreLKstzjXh,iv:+idzWWISSd1dR4Tba9k/NUXVDDyiX188aqe829IfKbo=,tag:llmBMHYGy7Nt26XxY4a7Xw==,type:str]
+            jellyfin:
+                ip: ENC[AES256_GCM,data:56cJoUggnGEFuPkq,iv:W0qu2TntMD49ogRxGXR2JKKwFOYW4r3Ta6HrUjU7Iac=,tag:y7zswkBKqCzjli75fYlVpw==,type:str]
+            arr:
+                ip: ENC[AES256_GCM,data:1SA8QNEhG5q1Vldl,iv:Yasi29S2mubv5WLPnTXsu5VYOuSQERkqwzsSX1+VR5o=,tag:rbi37UgLCA8JIBCLRjlY3Q==,type:str]
     test:
         node_addresses:
             pve-01: ENC[AES256_GCM,data:z0zqzPWbfGMQDPs=,iv:gHHpNm295wvzs7CR0UdVlqqZ3IQHbZeHYNuziGs5sI8=,tag:iJej2lFhFZ9bQC/CTJtclQ==,type:str]
@@ -49,6 +53,10 @@ terraform:
                 ip: ENC[AES256_GCM,data:0U/sALbARjjU3uLxqg==,iv:r1MHMGKHfYXUeYAzF5yrZQc3jlJB8QENJkcKNLHjJbg=,tag:NP8eKnktDvTwW3hbULQF1Q==,type:str]
             test-samba:
                 ip: ENC[AES256_GCM,data:qDEjekj8XJMmur//xw==,iv:rpjwEjKCadF+mLzWIPEVkNud63lswx44q7ywRIp+Yvk=,tag:cj/UzJaRoacE7E3oTjh+/g==,type:str]
+            test-jellyfin:
+                ip: ENC[AES256_GCM,data:hY2kGemyUrGO70cOuA==,iv:/riFdEhioWgJARrqn4bGexZkVMEtCRcAdOpVrw7BgF0=,tag:FMdBlESiSlHAzdrayQJ/aQ==,type:str]
+            test-arr:
+                ip: ENC[AES256_GCM,data:8HIy7hk+CVUKBFVaCg==,iv:v+x4kWwV8mD/Jzr7yIOeBMp//oqqxVFtW6S/rFKhGfM=,tag:tYzDILL0vHJ/OtpdwmmpUQ==,type:str]
 access_point_ip: ENC[AES256_GCM,data:pXKhLRIexmVN8dTYVg==,iv:ffMrp+rHylPxlGP/rNl5tORGlpZwhy+Q360mjnfmzDw=,tag:lX1OqzvGncCXsqOP8yuc8w==,type:str]
 letsencrypt_email: ENC[AES256_GCM,data:t7xEVKxnOQ7h1sEWu0VV/lKh5fCZ29VyiQ==,iv:7ItDFW0jr5fxLsIEUgVyiCyw41UNm7E4HOS2A1lpCSY=,tag:BXZwIlOaRhdLKSxxSC95vQ==,type:str]
 traefik_extra_allowed_cidrs:
@@ -65,6 +73,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age18vq5p8k5qg5reufj0sezeg3k4taq4ml28mg7q6lylxpqcs2hjpls605767
     encrypted_regex: ^(homelab_domain|letsencrypt_email|node_addresses|ip|mac|gateway|dns_servers|.*_ip|.*_url|.*_cidrs)$
-    lastmodified: "2026-12-31T20:27:27Z"
-    mac: ENC[AES256_GCM,data:yjAEbXcJg6xaQAsi2Om+Nv3Be58cHEJVcLn17pK0MPPCh3vtTnBuYg/6fig12QVegPSxrPx07Yyv5rgdHiyoA6oZDANRiqeZuNlAiOJF3PwqZajcf7BDZOpXoM594qazkte++iIjMGrnrB/3BXv0o2eyCeLQJKwhbgWevJ8q840=,iv:73pPsEsOaus7n8xSK2M9q7K7i+z8w9vkzHGS7cVX9qA=,tag:HOK6Li0tT02lQaMDO3txdQ==,type:str]
+    lastmodified: "2027-01-01T22:26:45Z"
+    mac: ENC[AES256_GCM,data:s8IrbMPk45uxJhJk/ZodlbqpsMzHPLo/6/MY4VvIYBb2a+sPKQvEvRd64G5bd/iAN6BfEx8b9ttj4+VD7+zYdJPAx6lVUP00QSWmy3c8KK+IpdwS6XsGTK6nDA3dvd+S3oYJpueoK0Bt4gYVozdqgBIebPy+qL3iSw7byAxo014=,iv:78CQcERhEqp0vzKHKarsx04MS7ItO1AHO1CKFTg/QTM=,tag:AhMP/QbGK6yid4HaNIbscA==,type:str]
     version: 3.10.2

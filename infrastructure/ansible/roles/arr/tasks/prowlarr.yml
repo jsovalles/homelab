@@ -1,0 +1,44 @@
+---
+# Prowlarr pushes its indexers to Sonarr and Radarr (full sync): one application per media app
+- name: Read the Prowlarr applications
+  ansible.builtin.uri:
+    url: "{{ _arr_prowlarr_api }}/applications"
+    headers: "{{ _arr_prowlarr_headers }}"
+  register: _arr_prowlarr_apps
+  check_mode: false
+  no_log: true
+
+- name: Read the Prowlarr application schema
+  ansible.builtin.uri:
+    url: "{{ _arr_prowlarr_api }}/applications/schema"
+    headers: "{{ _arr_prowlarr_headers }}"
+  register: _arr_prowlarr_schema
+  when: _arr_prowlarr_missing | length > 0
+  check_mode: false
+  no_log: true
+
+- name: Sonarr and Radarr in Prowlarr
+  ansible.builtin.uri:
+    url: "{{ _arr_prowlarr_api }}/applications"
+    method: POST
+    headers: "{{ _arr_prowlarr_headers }}"
+    body_format: json
+    body: "{{ _arr_schema_item | combine({'name': item.name | capitalize, 'syncLevel': 'fullSync', 'fields': _arr_fields}) }}"
+    status_code: [200, 201]
+  loop: "{{ _arr_prowlarr_missing }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    _arr_schema_item: "{{ _arr_prowlarr_schema.json | selectattr('implementation', 'equalto', item.name | capitalize) | first }}"
+    _arr_values:
+      prowlarrUrl: "http://127.0.0.1:{{ _arr_prowlarr.port }}"
+      baseUrl: "http://127.0.0.1:{{ item.port }}"
+      apiKey: "{{ _arr_secrets[item.name ~ '_api_key'] }}"
+    _arr_fields: >-
+      {%- set out = [] -%}
+      {%- for f in _arr_schema_item.fields -%}
+      {%-   set _ = out.append(f | combine({'value': _arr_values[f.name]}) if f.name in _arr_values else f) -%}
+      {%- endfor -%}
+      {{ out }}
+  changed_when: true
+  no_log: true

@@ -1,0 +1,7 @@
+---
+# Only the `make test` Jellyfin container is in this group (envs/test.tfvars). It never writes to
+# SOPS and never sees the production password: a fixed throwaway one keeps the second
+# (idempotency) run stable.
+ansible_group_priority: 10
+jellyfin_store_secrets: false
+jellyfin_admin_password: test-jellyfin-throwaway-password # gitleaks:allow

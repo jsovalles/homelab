@@ -104,7 +104,7 @@ check: ## Dry-run every Ansible phase (--check --diff)
 
 rebuild: pve-host tf-init tf-plan tf-apply site ## Full rebuild from scratch
 
-test: ## Rebuild test of what changed (SCOPE=auto|all|docker|haos|lxc|gotify|pbs|samba|hermes|host, KEEP=1)
+test: ## Rebuild test of what changed (SCOPE=auto|all|docker|haos|lxc|gotify|pbs|samba|jellyfin|arr|hermes|host, KEEP=1)
 	SCOPE="$(SCOPE)" KEEP="$(KEEP)" ./scripts/test-rebuild.sh
 
 test-full: ## Full rebuild test of everything (big changes, before a PR)

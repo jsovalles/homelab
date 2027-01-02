@@ -1,0 +1,83 @@
+---
+- name: QBittorrent profile
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ arr_user }}"
+    group: "{{ arr_user }}"
+    mode: "0750"
+  loop:
+    - "{{ _arr_qbittorrent_profile }}"
+    - "{{ _arr_qbittorrent_profile }}/qBittorrent"
+    - "{{ _arr_qbittorrent_profile }}/qBittorrent/config"
+
+- name: QBittorrent systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/qbittorrent.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=qBittorrent (Web UI)
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      Type=simple
+      User={{ arr_user }}
+      Group={{ arr_user }}
+      # downloads stay group-writable (Samba shares the group)
+      UMask=0002
+      ExecStart=/usr/bin/qbittorrent-nox --profile={{ _arr_qbittorrent_profile }} --confirm-legal-notice
+      Restart=on-failure
+      TimeoutStopSec=30
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Restart qbittorrent
+
+# The Web UI login lives in qBittorrent.conf (PBKDF2 hash); qBittorrent rewrites that file when it
+# stops, so it is only edited while stopped
+- name: Check the Web UI login settings
+  ansible.builtin.command:
+    # the helper is not secret (argv); the password goes on stdin
+    argv: [python3, -c, "{{ lookup('ansible.builtin.file', 'qbittorrent-webui-keys.py') }}"]
+    stdin: >-
+      {{ {'conf': _arr_qbittorrent_conf, 'username': arr_admin_user, 'port': arr_qbittorrent_port | int,
+          'password': _arr_secrets.qbittorrent_password} | to_json }}
+  register: _arr_qbt_keys
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Web UI login settings
+  when: _arr_qbt_keys.stdout | default('{}') | from_json | length > 0
+  block:
+    - name: Stop qBittorrent for the settings change
+      ansible.builtin.systemd_service:
+        name: qbittorrent
+        state: stopped
+      # the unit is new on a fresh container
+      failed_when: false
+
+    - name: Write the Web UI login settings
+      community.general.ini_file:
+        path: "{{ _arr_qbittorrent_conf }}"
+        section: Preferences
+        option: "{{ item.key }}"
+        value: "{{ item.value }}"
+        no_extra_spaces: true
+        owner: "{{ arr_user }}"
+        group: "{{ arr_user }}"
+        mode: "0600"
+      loop: "{{ _arr_qbt_keys.stdout | from_json | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      no_log: true
+
+- name: Enable qBittorrent
+  ansible.builtin.systemd_service:
+    name: qbittorrent
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not (ansible_check_mode and _arr_packages is changed)

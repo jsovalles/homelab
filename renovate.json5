@@ -63,6 +63,12 @@
       enabled: false,
     },
     {
+      description: "Servarr apps (role arr): four-part versions (v4.0.20.3014); one PR per app, never automerged (database migrations)",
+      matchPackageNames: ["Sonarr/Sonarr", "Radarr/Radarr", "Prowlarr/Prowlarr"],
+      versioning: "loose",
+      automerge: false,
+    },
+    {
       description: "CI Python: ansible-core 2.19 supports controller Python 3.11-3.13; raise with the ansible-core bump",
       matchDepNames: ["python"],
       allowedVersions: "<3.14",
@@ -83,6 +89,14 @@
       managerFilePatterns: ["/^infrastructure/ansible/roles/.+/defaults/main\\.yml$/", "/^\\.github/workflows/.+\\.ya?ml$/"],
       matchStrings: [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+: \"?(?<currentValue>[^\"\\s]+)\"?",
+      ],
+    },
+    {
+      description: "Pinned release assets: `# renovate-digest: ...`, then the version and its SHA-256 (bumped together)",
+      customType: "regex",
+      managerFilePatterns: ["/^infrastructure/ansible/roles/.+/defaults/main\\.yml$/"],
+      matchStrings: [
+        "# renovate-digest: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+: \"?(?<currentValue>[^\"\\s]+)\"?\\s+[\\w-]+: \"?(?<currentDigest>[0-9a-f]{64})\"?",
       ],
     },
     {

@@ -1,0 +1,99 @@
+---
+- name: Install dependencies
+  ansible.builtin.apt:
+    name: [ca-certificates, curl]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Jellyfin repository key
+  ansible.builtin.get_url:
+    url: https://repo.jellyfin.org/jellyfin_team.gpg.key
+    dest: /etc/apt/keyrings/jellyfin.asc
+    mode: "0644"
+
+- name: Jellyfin repository
+  ansible.builtin.deb822_repository:
+    name: jellyfin
+    types: [deb]
+    uris: [https://repo.jellyfin.org/debian]
+    suites: ["{{ ansible_facts.distribution_release }}"]
+    components: [main]
+    architectures: [amd64]
+    signed_by: /etc/apt/keyrings/jellyfin.asc
+  register: _jellyfin_repo
+
+# jellyfin-ffmpeg bundles the Intel media driver (iHD) and vainfo: nothing from non-free
+- name: Install Jellyfin
+  ansible.builtin.apt:
+    name: jellyfin
+    update_cache: "{{ _jellyfin_repo is changed }}"
+  register: _jellyfin_packages
+
+# ---------------------------------------------------------------- access to media and the iGPU
+- name: Media group (owns the bind-mounted dataset)
+  ansible.builtin.group:
+    name: "{{ jellyfin_media_group }}"
+    gid: "{{ jellyfin_media_gid }}"
+
+# render: owner of the passed-through render node (role lxc_mounts)
+- name: Jellyfin reads media and uses the render node
+  ansible.builtin.user:
+    name: jellyfin
+    groups: ["{{ jellyfin_media_group }}", render]
+    append: true
+  when: not (ansible_check_mode and _jellyfin_packages is changed)
+  notify: Restart jellyfin
+
+- name: Ensure the media root is a mount point (the bind-mounted dataset)
+  ansible.builtin.command: mountpoint -q {{ jellyfin_media_root }}
+  register: _jellyfin_mount
+  changed_when: false
+  check_mode: false
+  failed_when: _jellyfin_mount.rc != 0 and not ansible_check_mode
+
+- name: Ensure the render node is present
+  ansible.builtin.stat:
+    path: "{{ jellyfin_render_device }}"
+  register: _jellyfin_render
+
+- name: Check the render node
+  ansible.builtin.assert:
+    that: _jellyfin_render.stat.ischr | default(false)
+    fail_msg: "{{ jellyfin_render_device }} is missing – `devices` in terraform.tfvars (role lxc_mounts)"
+    quiet: true
+  when: not ansible_check_mode
+
+# The container sees the media read-only: library folders are created on the node (same owner
+# and mode as role arr creates them)
+- name: Library folders
+  ansible.builtin.include_tasks: folders.yml
+
+- name: Enable service
+  ansible.builtin.systemd_service:
+    name: jellyfin
+    enabled: true
+    state: started
+  when: not (ansible_check_mode and _jellyfin_packages is changed)
+
+- name: Flush handlers before configuring
+  ansible.builtin.meta: flush_handlers
+
+- name: Configure through the API
+  ansible.builtin.include_tasks: api.yml
+  when: not (ansible_check_mode and _jellyfin_packages is changed)
+
+# ---------------------------------------------------------------- firewall
+# 8096 web/API for LAN and VPN clients (TV apps connect directly); 7359/udp client discovery
+- name: Firewall (LAN + VPN only)
+  ansible.builtin.include_role:
+    name: host_firewall
+  vars:
+    host_firewall_allowed_cidrs: "{{ jellyfin_allowed_cidrs }}"
+    host_firewall_lan_tcp_ports: ["{{ jellyfin_port | int }}"]
+    host_firewall_lan_udp_ports: [7359]

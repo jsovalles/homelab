@@ -1,0 +1,14 @@
+---
+_jellyfin_url: "http://127.0.0.1:{{ jellyfin_port }}"
+# Jellyfin's client identification; the token is appended after the login
+_jellyfin_auth: 'MediaBrowser Client="ansible", Device="ansible", DeviceId="homelab-ansible", Version="1.0"'
+# Encoding settings the role owns; the rest stays as set in the UI
+_jellyfin_encoding_want:
+  HardwareAccelerationType: "{{ jellyfin_hwaccel }}"
+  VaapiDevice: "{{ jellyfin_render_device }}"
+  EnableHardwareEncoding: true
+  HardwareDecodingCodecs: "{{ jellyfin_hw_decoding_codecs }}"
+  EnableDecodingColorDepth10Hevc: true
+  EnableDecodingColorDepth10Vp9: true
+  # HDR to SDR on the iGPU (VPP), no OpenCL runtime needed
+  EnableVppTonemapping: true

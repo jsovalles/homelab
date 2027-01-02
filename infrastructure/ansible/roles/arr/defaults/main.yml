@@ -1,0 +1,57 @@
+---
+# Account the apps and qBittorrent run as: owns the media dataset (terraform.tfvars `mounts`
+# uid/gid, the same ids as Samba's user), so downloads, imports and Samba share one owner
+arr_user: media
+arr_uid: 1000
+arr_gid: 1000
+# Bind-mounted misc/media: downloads and library on one filesystem (hardlinks, atomic moves)
+arr_media_root: /srv/media
+# Folders below arr_media_root (Jellyfin creates the library ones too, with the same owner/mode)
+arr_media_dirs: [downloads, downloads/incomplete, downloads/complete, library, library/movies, library/tv]
+
+# Servarr apps: official GitHub release builds, pinned to a version and the SHA-256 of its linux
+# x64 asset. Renovate bumps both together (it hashes the same asset of the new release). The
+# built-in updater is off (package_info: UpdateMethod=External): updates arrive as bumps + `make lxc-apps`.
+# renovate-digest: datasource=github-release-attachments depName=Sonarr/Sonarr
+arr_sonarr_version: v4.0.20.3014
+arr_sonarr_sha256: 1fc48544b5a3401b2fc3df8d0642c1e6a73a28e41a351169edd9cd8f54770db5
+# renovate-digest: datasource=github-release-attachments depName=Radarr/Radarr
+arr_radarr_version: v7.1.2.11103
+arr_radarr_sha256: 098be55e1fa51a23fb5aa3f8450df6c7e182b9369b02efdf214553349d429677
+# renovate-digest: datasource=github-release-attachments depName=Prowlarr/Prowlarr
+arr_prowlarr_version: v3.2.1.5871
+arr_prowlarr_sha256: 70997b717873236879c997141d52d30f767aad8f5c0bdb230559262a7c675593
+# Ports come from the service catalog (services.yml); `asset` gets the version without the "v"
+arr_apps:
+  - name: sonarr
+    port: "{{ homelab_service_port['sonarr'] }}"
+    repo: Sonarr/Sonarr
+    version: "{{ arr_sonarr_version }}"
+    sha256: "{{ arr_sonarr_sha256 }}"
+    asset: Sonarr.main.%s.linux-x64.tar.gz
+  - name: radarr
+    port: "{{ homelab_service_port['radarr'] }}"
+    repo: Radarr/Radarr
+    version: "{{ arr_radarr_version }}"
+    sha256: "{{ arr_radarr_sha256 }}"
+    asset: Radarr.master.%s.linux-core-x64.tar.gz
+  - name: prowlarr
+    port: "{{ homelab_service_port['prowlarr'] }}"
+    repo: Prowlarr/Prowlarr
+    version: "{{ arr_prowlarr_version }}"
+    sha256: "{{ arr_prowlarr_sha256 }}"
+    asset: Prowlarr.master.%s.linux-core-x64.tar.gz
+
+# Login of every app's UI and of qBittorrent's Web UI (passwords: SOPS arr_secrets)
+arr_admin_user: admin
+
+# qBittorrent (Debian package), Web UI on the catalog port; peers on arr_qbittorrent_peer_port
+arr_qbittorrent_port: "{{ homelab_service_port['qbittorrent'] }}"
+arr_qbittorrent_peer_port: 6881
+# Categories qBittorrent files the apps' downloads under (downloads/complete/<category>)
+arr_categories: {sonarr: tv, radarr: movies}
+
+# Generated secrets in SOPS (arr_secrets.<name>): admin_password, qbittorrent_password and one API
+# key per app (<app>_api_key). Production stores new ones; the test container never does.
+arr_store_secrets: true
+arr_sops_file: "{{ inventory_dir }}/group_vars/all/secrets.sops.yaml"

@@ -1,0 +1,155 @@
+---
+# ---------------------------------------------------------------- admin password (SOPS)
+- name: Admin password from SOPS
+  ansible.builtin.set_fact:
+    _jellyfin_pw: "{{ jellyfin_admin_password | default('') }}"
+  no_log: true
+
+- name: Generate the admin password
+  ansible.builtin.set_fact:
+    _jellyfin_pw: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+  when: _jellyfin_pw | length == 0 and not ansible_check_mode
+  register: _jellyfin_pw_new
+  no_log: true
+
+- name: Store the new admin password in SOPS
+  ansible.builtin.command:
+    # value on stdin, never in the process list
+    argv: [sops, set, --value-stdin, "{{ jellyfin_sops_file }}", '["jellyfin_admin_password"]']
+    stdin: "{{ _jellyfin_pw | to_json }}"
+  when: _jellyfin_pw_new is not skipped and jellyfin_store_secrets | bool
+  changed_when: true
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+# ---------------------------------------------------------------- first-run wizard
+- name: Wait for Jellyfin
+  ansible.builtin.uri:
+    url: "{{ _jellyfin_url }}/System/Info/Public"
+  register: _jellyfin_info
+  until: _jellyfin_info.status == 200
+  retries: 30
+  delay: 5
+  check_mode: false
+
+# The wizard endpoints only answer until it is completed: the admin account is created once
+- name: First-run wizard
+  when: not _jellyfin_info.json.StartupWizardCompleted and not ansible_check_mode
+  block:
+    - name: Wizard – metadata language
+      ansible.builtin.uri:
+        url: "{{ _jellyfin_url }}/Startup/Configuration"
+        method: POST
+        body_format: json
+        body: {UICulture: en-US, MetadataCountryCode: US, PreferredMetadataLanguage: en}
+        status_code: [200, 204]
+
+    # GET creates the initial user the POST renames
+    - name: Wizard – read the initial user
+      ansible.builtin.uri:
+        url: "{{ _jellyfin_url }}/Startup/User"
+
+    - name: Wizard – admin account
+      ansible.builtin.uri:
+        url: "{{ _jellyfin_url }}/Startup/User"
+        method: POST
+        body_format: json
+        body: {Name: "{{ jellyfin_admin_user }}", Password: "{{ _jellyfin_pw }}"}
+        status_code: [200, 204]
+      no_log: true
+
+    # Remote access = clients from other networks (VPN, Traefik); no UPnP port mapping
+    - name: Wizard – remote access
+      ansible.builtin.uri:
+        url: "{{ _jellyfin_url }}/Startup/RemoteAccess"
+        method: POST
+        body_format: json
+        body: {EnableRemoteAccess: true, EnableAutomaticPortMapping: false}
+        status_code: [200, 204]
+
+    - name: Wizard – complete
+      ansible.builtin.uri:
+        url: "{{ _jellyfin_url }}/Startup/Complete"
+        method: POST
+        status_code: [200, 204]
+      changed_when: true
+
+# ---------------------------------------------------------------- session
+- name: Log in as the admin
+  ansible.builtin.uri:
+    url: "{{ _jellyfin_url }}/Users/AuthenticateByName"
+    method: POST
+    headers:
+      Authorization: "{{ _jellyfin_auth }}"
+    body_format: json
+    body: {Username: "{{ jellyfin_admin_user }}", Pw: "{{ _jellyfin_pw }}"}
+    status_code: [200, 401]
+  register: _jellyfin_login
+  # a first run in check mode has no account yet
+  when: _jellyfin_info.json.StartupWizardCompleted or not ansible_check_mode
+  check_mode: false
+  no_log: true
+
+- name: Ensure the admin login works
+  ansible.builtin.assert:
+    that: _jellyfin_login.status == 200
+    fail_msg: >-
+      Jellyfin rejected {{ jellyfin_admin_user }} with the password from SOPS
+      (jellyfin_admin_password) – it was changed in the UI: store the current one in SOPS.
+    quiet: true
+  when: _jellyfin_login is not skipped
+
+- name: API headers
+  ansible.builtin.set_fact:
+    _jellyfin_headers:
+      Authorization: "{{ _jellyfin_auth }}, Token=\"{{ _jellyfin_login.json.AccessToken }}\""
+  when: _jellyfin_login is not skipped
+  no_log: true
+
+- name: Libraries and transcoding
+  when: _jellyfin_login is not skipped
+  block:
+    # ------------------------------------------------------------ libraries
+    - name: Read the libraries
+      ansible.builtin.uri:
+        url: "{{ _jellyfin_url }}/Library/VirtualFolders"
+        headers: "{{ _jellyfin_headers }}"
+      register: _jellyfin_folders
+      check_mode: false
+      no_log: true
+
+    - name: Create missing libraries
+      ansible.builtin.uri:
+        url: >-
+          {{ _jellyfin_url }}/Library/VirtualFolders?name={{ item.name | urlencode }}&collectionType={{ item.type }}&paths={{
+          (jellyfin_media_root ~ '/' ~ item.dir) | urlencode }}&refreshLibrary=true
+        method: POST
+        headers: "{{ _jellyfin_headers }}"
+        body_format: json
+        body: {LibraryOptions: {}}
+        status_code: [200, 204]
+      loop: "{{ jellyfin_libraries | rejectattr('name', 'in', _jellyfin_folders.json | map(attribute='Name') | list) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: true
+
+    # ------------------------------------------------------------ hardware transcoding
+    - name: Read the transcoding settings
+      ansible.builtin.uri:
+        url: "{{ _jellyfin_url }}/System/Configuration/encoding"
+        headers: "{{ _jellyfin_headers }}"
+      register: _jellyfin_encoding
+      check_mode: false
+      no_log: true
+
+    - name: Transcoding on the iGPU
+      ansible.builtin.uri:
+        url: "{{ _jellyfin_url }}/System/Configuration/encoding"
+        method: POST
+        headers: "{{ _jellyfin_headers }}"
+        body_format: json
+        body: "{{ _jellyfin_encoding.json | combine(_jellyfin_encoding_want) }}"
+        status_code: [200, 204]
+      when: _jellyfin_encoding.json | combine(_jellyfin_encoding_want) != _jellyfin_encoding.json
+      changed_when: true

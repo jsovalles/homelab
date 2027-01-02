@@ -76,6 +76,34 @@ lxcs = {
       { dataset = "misc/test-samba-scratch", path = "/srv/samba/scratch", uid = 1000, gid = 1000 },
     ]
   }
+  # both share one flat test dataset, like production shares misc/media
+  test-jellyfin = {
+    ansible   = { groups = ["lxc_apps", "jellyfin_test"], vars = { lxc_app = "jellyfin" } }
+    node      = "pve-02"
+    vmid      = 9109
+    template  = "debian-13"
+    cores     = 2
+    memory    = 2048
+    swap      = 512
+    disk_size = 8
+    tags      = ["test"]
+    backup    = false
+    mounts    = [{ dataset = "misc/test-media", path = "/srv/media", uid = 1000, gid = 1000, read_only = true }]
+    devices   = [{ path = "/dev/dri/renderD128", group = "render" }]
+  }
+  test-arr = {
+    ansible   = { groups = ["lxc_apps", "arr_test"], vars = { lxc_app = "arr" } }
+    node      = "pve-02"
+    vmid      = 9110
+    template  = "debian-13"
+    cores     = 2
+    memory    = 2048
+    swap      = 512
+    disk_size = 8
+    tags      = ["test"]
+    backup    = false
+    mounts    = [{ dataset = "misc/test-media", path = "/srv/media", uid = 1000, gid = 1000 }]
+  }
   test-gotify = {
     ansible   = { groups = ["lxc_apps"], vars = { lxc_app = "gotify" } }
     node      = "pve-01"

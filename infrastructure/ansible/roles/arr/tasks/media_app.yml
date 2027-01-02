@@ -1,0 +1,66 @@
+---
+# Sonarr or Radarr (loop_var _arr_app): root folder + qBittorrent as download client
+- name: Read the root folders of {{ _arr_app.name }}
+  ansible.builtin.uri:
+    url: "{{ _arr_api }}/rootfolder"
+    headers: "{{ _arr_headers }}"
+  register: _arr_roots
+  check_mode: false
+  no_log: true
+
+- name: Root folder of {{ _arr_app.name }}
+  ansible.builtin.uri:
+    url: "{{ _arr_api }}/rootfolder"
+    method: POST
+    headers: "{{ _arr_headers }}"
+    body_format: json
+    body: {path: "{{ _arr_root }}"}
+    status_code: [200, 201]
+  when: _arr_root not in _arr_roots.json | map(attribute='path') | map('regex_replace', '/$', '') | list
+  changed_when: true
+  no_log: true
+
+- name: Read the download clients of {{ _arr_app.name }}
+  ansible.builtin.uri:
+    url: "{{ _arr_api }}/downloadclient"
+    headers: "{{ _arr_headers }}"
+  register: _arr_clients
+  check_mode: false
+  no_log: true
+
+- name: Read the download client schema of {{ _arr_app.name }}
+  ansible.builtin.uri:
+    url: "{{ _arr_api }}/downloadclient/schema"
+    headers: "{{ _arr_headers }}"
+  register: _arr_client_schema
+  when: "'qBittorrent' not in _arr_clients.json | map(attribute='name') | list"
+  check_mode: false
+  no_log: true
+
+# Schema defaults with our values: the category keeps each app's downloads apart
+- name: QBittorrent as download client of {{ _arr_app.name }}
+  ansible.builtin.uri:
+    url: "{{ _arr_api }}/downloadclient"
+    method: POST
+    headers: "{{ _arr_headers }}"
+    body_format: json
+    body: "{{ _arr_schema_item | combine({'name': 'qBittorrent', 'enable': true, 'priority': 1, 'fields': _arr_fields}) }}"
+    status_code: [200, 201]
+  vars:
+    _arr_schema_item: "{{ _arr_client_schema.json | selectattr('implementation', 'equalto', 'QBittorrent') | first }}"
+    _arr_values:
+      host: 127.0.0.1
+      port: "{{ arr_qbittorrent_port | int }}"
+      username: "{{ arr_admin_user }}"
+      password: "{{ _arr_secrets.qbittorrent_password }}"
+      tvCategory: "{{ arr_categories[_arr_app.name] }}"
+      movieCategory: "{{ arr_categories[_arr_app.name] }}"
+    _arr_fields: >-
+      {%- set out = [] -%}
+      {%- for f in _arr_schema_item.fields -%}
+      {%-   set _ = out.append(f | combine({'value': _arr_values[f.name]}) if f.name in _arr_values else f) -%}
+      {%- endfor -%}
+      {{ out }}
+  when: _arr_client_schema is not skipped
+  changed_when: true
+  no_log: true
