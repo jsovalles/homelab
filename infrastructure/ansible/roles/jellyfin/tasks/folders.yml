@@ -19,22 +19,16 @@
   failed_when: _jellyfin_media_host.rc != 0 and not ansible_check_mode
   delegate_to: "{{ proxmox_node }}"
 
-# Parents first (library before library/movies); the container's uid/gid as seen from the node
+# Missing folders only, parents first, created as the container's media uid/gid on the node:
+# never as host root, which would follow a symlink the apps in `arr` (same dataset) can plant, e.g.
+# library -> /etc. The mapped ids cannot write system paths; role arr manages modes.
 - name: Library folders on the node
-  ansible.builtin.file:
-    path: "{{ _jellyfin_media_host.stdout }}/{{ item }}"
-    state: directory
-    owner: "{{ jellyfin_id_offset + _jellyfin_media_mount.uid }}"
-    group: "{{ jellyfin_id_offset + _jellyfin_media_mount.gid }}"
-    mode: "0775"
-  loop: >-
-    {%- set out = [] -%}
-    {%- for d in jellyfin_libraries | map(attribute='dir') -%}
-    {%-   set parts = d.strip('/').split('/') -%}
-    {%-   for i in range(1, parts | length + 1) -%}
-    {%-     set _ = out.append(parts[:i] | join('/')) -%}
-    {%-   endfor -%}
-    {%- endfor -%}
-    {{ out | unique | sort }}
-  when: _jellyfin_media_host.rc == 0 and _jellyfin_media_host.stdout.startswith('/')
+  ansible.builtin.command:
+    argv: >-
+      {{ ['setpriv', '--reuid=' ~ (jellyfin_id_offset + _jellyfin_media_mount.uid),
+          '--regid=' ~ (jellyfin_id_offset + _jellyfin_media_mount.gid), '--clear-groups', '--',
+          'sh', '-c', _jellyfin_mkdir_script, 'sh', _jellyfin_media_host.stdout] + _jellyfin_library_dirs }}
+  register: _jellyfin_folders_made
+  changed_when: _jellyfin_folders_made.stdout | length > 0
+  when: not ansible_check_mode and _jellyfin_media_host.rc == 0 and _jellyfin_media_host.stdout.startswith('/')
   delegate_to: "{{ proxmox_node }}"

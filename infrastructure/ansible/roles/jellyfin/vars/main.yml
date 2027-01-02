@@ -12,3 +12,20 @@ _jellyfin_encoding_want:
   EnableDecodingColorDepth10Vp9: true
   # HDR to SDR on the iGPU (VPP), no OpenCL runtime needed
   EnableVppTonemapping: true
+# Library folders and their parents, parents first (library before library/movies)
+_jellyfin_library_dirs: >-
+  {%- set out = [] -%}
+  {%- for d in jellyfin_libraries | map(attribute='dir') -%}
+  {%-   set parts = d.strip('/').split('/') -%}
+  {%-   for i in range(1, parts | length + 1) -%}
+  {%-     set _ = out.append(parts[:i] | join('/')) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ out | unique | sort }}
+# Creates the missing folders (arguments: base, folders…); prints what it created
+_jellyfin_mkdir_script: |
+  set -eu
+  cd -- "$1"; shift
+  for d in "$@"; do
+    if [ ! -d "$d" ]; then mkdir -m 0775 -- "$d"; echo "created $d"; fi
+  done

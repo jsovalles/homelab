@@ -127,13 +127,33 @@
         method: POST
         headers: "{{ _jellyfin_headers }}"
         body_format: json
-        body: {LibraryOptions: {}}
+        # real-time monitoring: imports from role arr show up without waiting for a scan
+        body: {LibraryOptions: {EnableRealtimeMonitor: true}}
         status_code: [200, 204]
       no_log: true # admin token in the headers
       loop: "{{ jellyfin_libraries | rejectattr('name', 'in', _jellyfin_folders.json | map(attribute='Name') | list) | list }}"
       loop_control:
         label: "{{ item.name }}"
       changed_when: true
+
+    # Libraries made by older runs or in the UI: only the monitoring flag is owned here
+    - name: Real-time monitoring of existing libraries
+      ansible.builtin.uri:
+        url: "{{ _jellyfin_url }}/Library/VirtualFolders/LibraryOptions"
+        method: POST
+        headers: "{{ _jellyfin_headers }}"
+        body_format: json
+        body:
+          Id: "{{ item.ItemId }}"
+          LibraryOptions: "{{ item.LibraryOptions | combine({'EnableRealtimeMonitor': true}) }}"
+        status_code: [200, 204]
+      loop: >-
+        {{ _jellyfin_folders.json | selectattr('Name', 'in', jellyfin_libraries | map(attribute='name') | list)
+           | rejectattr('LibraryOptions.EnableRealtimeMonitor') | list }}
+      loop_control:
+        label: "{{ item.Name }}"
+      changed_when: true
+      no_log: true # admin token in the headers
 
     # ------------------------------------------------------------ hardware transcoding
     - name: Read the transcoding settings

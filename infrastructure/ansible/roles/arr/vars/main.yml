@@ -11,6 +11,10 @@ _arr_qbittorrent_prefs:
   web_ui_port: "{{ arr_qbittorrent_port | int }}"
   # reached through Traefik under another host name; the firewall limits who connects
   web_ui_host_header_validation_enabled: false
+  # behind Traefik: the real client comes from X-Forwarded-For (failed-login bans hit the client,
+  # not the proxy everyone shares), trusted from Traefik's address only
+  web_ui_reverse_proxy_enabled: true
+  web_ui_reverse_proxies_list: "{{ homelab_proxy_cidrs | map('regex_replace', '/32$', '') | join(';') }}"
   bypass_local_auth: false
   listen_port: "{{ arr_qbittorrent_peer_port | int }}"
   upnp: false
