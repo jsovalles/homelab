@@ -2,7 +2,7 @@
 # Beszel agent on the Proxmox hosts (host metrics + alerts). Same version as the hub
 # (henrygd/beszel in docker-compose.yml); Renovate bumps both.
 # renovate: datasource=github-releases depName=henrygd/beszel
-beszel_agent_version: v0.21.2
+beszel_agent_version: v0.22.0
 beszel_agent_dir: /opt/beszel-agent
 beszel_agent_user: beszel
 beszel_agent_port: 45876
