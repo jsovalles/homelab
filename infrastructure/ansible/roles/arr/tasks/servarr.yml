@@ -34,11 +34,20 @@
   vars:
     _arr_asset: "{{ _arr_app.asset | format(_arr_app.version | regex_replace('^v', '')) }}"
   block:
+    # root-only: the media user must not be able to swap the archive between check and unpack
+    - name: Staging folder for the download of {{ _arr_app.name }}
+      ansible.builtin.file:
+        path: "{{ _arr_staging }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
     # checked against the pinned SHA-256
     - name: Download {{ _arr_app.name }}
       ansible.builtin.get_url:
         url: https://github.com/{{ _arr_app.repo }}/releases/download/{{ _arr_app.version }}/{{ _arr_asset }}
-        dest: /var/tmp/{{ _arr_asset }}
+        dest: "{{ _arr_staging }}/{{ _arr_asset }}"
         checksum: sha256:{{ _arr_app.sha256 }}
         mode: "0644"
 
@@ -65,7 +74,7 @@
 
         - name: Unpack {{ _arr_app.name }}
           ansible.builtin.unarchive:
-            src: /var/tmp/{{ _arr_asset }}
+            src: "{{ _arr_staging }}/{{ _arr_asset }}"
             dest: "{{ _arr_dir }}/bin"
             # <App>/ becomes bin/: the apps only read package_info next to a folder named bin
             extra_opts: [--strip-components=1]
@@ -83,7 +92,7 @@
       always:
         - name: Remove the download of {{ _arr_app.name }}
           ansible.builtin.file:
-            path: /var/tmp/{{ _arr_asset }}
+            path: "{{ _arr_staging }}/{{ _arr_asset }}"
             state: absent
 
 # How Servarr apps learn that a package manager updates them (read next to their bin/ folder):
@@ -109,14 +118,20 @@
     group: "{{ arr_user }}"
     mode: "0750"
 
+# config.xml is the app's (media-writable) file: created and edited as media, never as root
 - name: Settings file of {{ _arr_app.name }}
   ansible.builtin.copy:
     dest: /var/lib/{{ _arr_app.name }}/config.xml
     content: "<Config>\n</Config>\n"
-    owner: "{{ arr_user }}"
-    group: "{{ arr_user }}"
     mode: "0600"
     force: false
+  become: true
+  become_user: "{{ arr_user }}"
+  become_method: ansible.builtin.su
+  become_flags: -s /bin/sh
+  vars:
+    ansible_remote_tmp: /tmp
+  when: not (ansible_check_mode and _arr_installed.content is not defined)
 
 # The app rewrites config.xml itself: only the keys below are managed (missing ones are added)
 - name: Settings of {{ _arr_app.name }}
@@ -128,7 +143,12 @@
   loop: "{{ _arr_settings | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
+  become: true
+  become_user: "{{ arr_user }}"
+  become_method: ansible.builtin.su
+  become_flags: -s /bin/sh
   vars:
+    ansible_remote_tmp: /tmp
     _arr_settings:
       Port: "{{ _arr_app.port }}"
       BindAddress: "*"

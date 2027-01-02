@@ -41,3 +41,5 @@ _arr_prowlarr_missing: >-
 # <App>/ folder, with .version), package_info
 _arr_dir: "/opt/{{ _arr_app.name }}"
 _arr_bin: "/opt/{{ _arr_app.name }}/bin/{{ _arr_app.name | capitalize }}"
+# Root-only download staging (pinned archives are verified, then unpacked from here)
+_arr_staging: /var/cache/homelab-arr

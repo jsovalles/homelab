@@ -62,6 +62,10 @@
     host_firewall_public_tcp_ports: ["{{ arr_qbittorrent_peer_port | int }}"]
     host_firewall_public_udp_ports: ["{{ arr_qbittorrent_peer_port | int }}"]
 
+# activate the rules now, not at the end of the play
+- name: Apply the firewall rules
+  ansible.builtin.meta: flush_handlers
+
 - name: Secrets
   ansible.builtin.include_tasks: secrets.yml
 
