@@ -5,6 +5,28 @@
     gather_subset: [min]
   when: ansible_facts.distribution_release is not defined
 
+# ---------------------------------------------------------------- firewall before the service
+# The first-run wizard answers anyone until the API has created the admin: until Jellyfin records
+# it as completed, only loopback (this role's API calls) reaches it. Also after a failed run.
+- name: Read whether the first-run wizard is completed
+  ansible.builtin.slurp:
+    src: /etc/jellyfin/system.xml
+  register: _jellyfin_system_xml
+  failed_when: false
+
+- name: Whether the admin exists
+  ansible.builtin.set_fact:
+    _jellyfin_setup_done: "{{ '<IsStartupWizardCompleted>true<' in (_jellyfin_system_xml.content | default('') | b64decode) }}"
+
+- name: Firewall (loopback only until the admin exists, then LAN + VPN)
+  ansible.builtin.include_role:
+    name: host_firewall
+  vars:
+    host_firewall_allowed_cidrs: "{{ jellyfin_allowed_cidrs }}"
+    host_firewall_lan_tcp_ports: "{{ [jellyfin_port | int] if _jellyfin_setup_done else [] }}"
+    host_firewall_lan_udp_ports: "{{ [7359] if _jellyfin_setup_done else [] }}"
+    host_firewall_proxied_tcp_ports: "{{ homelab_proxied_tcp_ports if _jellyfin_setup_done else [] }}"
+
 - name: Install dependencies
   ansible.builtin.apt:
     name: [ca-certificates, curl]
@@ -103,11 +125,14 @@
   when: not _jellyfin_absent | bool
 
 # ---------------------------------------------------------------- firewall
-# 8096 web/API for LAN and VPN clients (TV apps connect directly); 7359/udp client discovery
-- name: Firewall (LAN + VPN only)
+# 8096 web/API for LAN and VPN clients (TV apps connect directly), Traefik; 7359/udp discovery.
+# Same rules as above once the wizard is done: this only opens them at the end of a first run.
+- name: Firewall (LAN + VPN)
   ansible.builtin.include_role:
     name: host_firewall
   vars:
     host_firewall_allowed_cidrs: "{{ jellyfin_allowed_cidrs }}"
     host_firewall_lan_tcp_ports: ["{{ jellyfin_port | int }}"]
     host_firewall_lan_udp_ports: [7359]
+  # only once the admin exists (check mode on a fresh container configures nothing)
+  when: not _jellyfin_absent | bool
