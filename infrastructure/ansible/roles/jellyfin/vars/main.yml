@@ -1,0 +1,31 @@
+---
+_jellyfin_url: "http://127.0.0.1:{{ jellyfin_port }}"
+# Jellyfin's client identification; the token is appended after the login
+_jellyfin_auth: 'MediaBrowser Client="ansible", Device="ansible", DeviceId="homelab-ansible", Version="1.0"'
+# Encoding settings the role owns; the rest stays as set in the UI
+_jellyfin_encoding_want:
+  HardwareAccelerationType: "{{ jellyfin_hwaccel }}"
+  VaapiDevice: "{{ jellyfin_render_device }}"
+  EnableHardwareEncoding: true
+  HardwareDecodingCodecs: "{{ jellyfin_hw_decoding_codecs }}"
+  EnableDecodingColorDepth10Hevc: true
+  EnableDecodingColorDepth10Vp9: true
+  # HDR to SDR on the iGPU (VPP), no OpenCL runtime needed
+  EnableVppTonemapping: true
+# Library folders and their parents, parents first (library before library/movies)
+_jellyfin_library_dirs: >-
+  {%- set out = [] -%}
+  {%- for d in jellyfin_libraries | map(attribute='dir') -%}
+  {%-   set parts = d.strip('/').split('/') -%}
+  {%-   for i in range(1, parts | length + 1) -%}
+  {%-     set _ = out.append(parts[:i] | join('/')) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ out | unique | sort }}
+# Creates the missing folders (arguments: base, folders…); prints what it created
+_jellyfin_mkdir_script: |
+  set -eu
+  cd -- "$1"; shift
+  for d in "$@"; do
+    if [ ! -d "$d" ]; then mkdir -m 0775 -- "$d"; echo "created $d"; fi
+  done

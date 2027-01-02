@@ -24,11 +24,17 @@ homelab_services:
   - { name: gotify, subdomain: gotify, guest: gotify, port: 80 }
   - { name: hermes, subdomain: hermes, guest: hermes, port: 9119 }
   - { name: homeassistant, subdomain: homeassistant, guest: haos, port: 8123 }
+  - { name: jellyfin, subdomain: jellyfin, guest: jellyfin, port: 8096 }
   - { name: myspeed, subdomain: myspeed, container: 172.30.0.9, port: 5216 }
   # no plain-HTTP home.arpa route: the root@pam login must not cross the LAN unencrypted
   - { name: pbs, subdomain: pbs, guest: pbs, port: 8007, scheme: https, insecure_tls: true, internal: false }
+  # admin logins: HTTPS only, no plain-HTTP home.arpa route (like pbs)
+  - { name: prowlarr, subdomain: prowlarr, guest: arr, port: 9696, internal: false }
   - { name: proxmox, subdomain: proxmox, nodes: true, port: 8006, scheme: https, insecure_tls: true }
+  - { name: qbittorrent, subdomain: qbittorrent, guest: arr, port: 8080, internal: false }
+  - { name: radarr, subdomain: radarr, guest: arr, port: 7878, internal: false }
   - { name: router, subdomain: router, address: "{{ lan_gateway }}", port: 443, scheme: https, insecure_tls: true }
+  - { name: sonarr, subdomain: sonarr, guest: arr, port: 8989, internal: false }
   - { name: tinyauth, subdomain: tinyauth, container: 172.30.0.7, port: 3000 }
   # Dashboard: internal API service, always behind basic auth (also on the home.arpa route)
   - { name: traefik, subdomain: traefik, service: "api@internal", middlewares: ["basic-auth@file"] }

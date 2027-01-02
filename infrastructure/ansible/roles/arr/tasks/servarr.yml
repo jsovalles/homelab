@@ -1,0 +1,196 @@
+---
+# One Servarr app (loop_var _arr_app): pinned install, settings, service. The program stays
+# root-owned: the built-in updater is off (package_info), updates come from the pinned version.
+- name: Read the installed version of {{ _arr_app.name }}
+  ansible.builtin.slurp:
+    src: "{{ _arr_dir }}/bin/.version"
+  register: _arr_installed
+  failed_when: false
+
+# The apps migrate their database forward only: an older pin would break it
+- name: Ensure the pin does not downgrade {{ _arr_app.name }}
+  ansible.builtin.assert:
+    that: (_arr_app.version | regex_replace('^v', '')) is version(_arr_installed_version | regex_replace('^v', ''), '>=', version_type='loose')
+    fail_msg: >-
+      {{ _arr_app.name }} {{ _arr_installed_version }} is installed; the pin {{ _arr_app.version }} is older and
+      cannot read its migrated database. Pin {{ _arr_installed_version }} or newer.
+    quiet: true
+  vars:
+    _arr_installed_version: "{{ _arr_installed.content | default('') | b64decode | trim }}"
+  when: _arr_installed_version | length > 0
+
+- name: Read the unit file of {{ _arr_app.name }}
+  ansible.builtin.stat:
+    path: /etc/systemd/system/{{ _arr_app.name }}.service
+  register: _arr_unit
+
+- name: Remember a pending install (check mode)
+  ansible.builtin.set_fact:
+    _arr_fresh: true
+  when: _arr_installed.content is not defined
+
+- name: Install the pinned version of {{ _arr_app.name }}
+  when: (_arr_installed.content | default('') | b64decode | trim) != _arr_app.version
+  vars:
+    _arr_asset: "{{ _arr_app.asset | format(_arr_app.version | regex_replace('^v', '')) }}"
+  block:
+    # root-only: the media user must not be able to swap the archive between check and unpack
+    - name: Staging folder for the download of {{ _arr_app.name }}
+      ansible.builtin.file:
+        path: "{{ _arr_staging }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    # checked against the pinned SHA-256
+    - name: Download {{ _arr_app.name }}
+      ansible.builtin.get_url:
+        url: https://github.com/{{ _arr_app.repo }}/releases/download/{{ _arr_app.version }}/{{ _arr_asset }}
+        dest: "{{ _arr_staging }}/{{ _arr_asset }}"
+        checksum: sha256:{{ _arr_app.sha256 }}
+        mode: "0644"
+
+    - name: Replace the program of {{ _arr_app.name }}
+      when: not ansible_check_mode
+      block:
+        # never replace the program under a running app (a fresh container has no unit yet)
+        - name: Stop {{ _arr_app.name }}
+          ansible.builtin.systemd_service:
+            name: "{{ _arr_app.name }}"
+            state: stopped
+          when: _arr_unit.stat.exists
+
+        - name: Remove the previous program of {{ _arr_app.name }}
+          ansible.builtin.file:
+            path: "{{ _arr_dir }}/bin"
+            state: absent
+
+        - name: Program folder of {{ _arr_app.name }}
+          ansible.builtin.file:
+            path: "{{ _arr_dir }}/bin"
+            state: directory
+            mode: "0755"
+
+        - name: Unpack {{ _arr_app.name }}
+          ansible.builtin.unarchive:
+            src: "{{ _arr_staging }}/{{ _arr_asset }}"
+            dest: "{{ _arr_dir }}/bin"
+            # <App>/ becomes bin/: the apps only read package_info next to a folder named bin
+            extra_opts: [--strip-components=1]
+            remote_src: true
+            owner: root
+            group: root
+          notify: Restart servarr apps
+
+        - name: Record the version of {{ _arr_app.name }}
+          ansible.builtin.copy:
+            content: "{{ _arr_app.version }}\n"
+            dest: "{{ _arr_dir }}/bin/.version"
+            mode: "0644"
+
+      always:
+        - name: Remove the download of {{ _arr_app.name }}
+          ansible.builtin.file:
+            path: "{{ _arr_staging }}/{{ _arr_asset }}"
+            state: absent
+
+# How Servarr apps learn that a package manager updates them (read next to their bin/ folder):
+# without it they switch UpdateMechanism back to BuiltIn at every start
+- name: Package info (external updates) of {{ _arr_app.name }}
+  ansible.builtin.copy:
+    dest: "{{ _arr_dir }}/package_info"
+    mode: "0644"
+    content: |
+      PackageVersion={{ _arr_app.version | regex_replace('^v', '') }}
+      PackageAuthor=homelab (Ansible role arr)
+      UpdateMethod=External
+      UpdateMethodMessage=Pinned in the homelab repository: Renovate PR, then make lxc-apps
+      Branch={{ _arr_app.asset.split('.')[1] }}
+  when: not (ansible_check_mode and _arr_installed.content is not defined)
+  notify: Restart servarr apps
+
+- name: Data directory of {{ _arr_app.name }}
+  ansible.builtin.file:
+    path: /var/lib/{{ _arr_app.name }}
+    state: directory
+    owner: "{{ arr_user }}"
+    group: "{{ arr_user }}"
+    mode: "0750"
+
+# config.xml is the app's (media-writable) file: created and edited as media, never as root
+- name: Settings file of {{ _arr_app.name }}
+  ansible.builtin.copy:
+    dest: /var/lib/{{ _arr_app.name }}/config.xml
+    content: "<Config>\n</Config>\n"
+    mode: "0600"
+    force: false
+  become: true
+  become_user: "{{ arr_user }}"
+  become_method: ansible.builtin.su
+  become_flags: -s /bin/sh
+  vars:
+    ansible_remote_tmp: /tmp
+  when: not (ansible_check_mode and _arr_installed.content is not defined)
+
+# The app rewrites config.xml itself: only the keys below are managed (missing ones are added)
+- name: Settings of {{ _arr_app.name }}
+  community.general.xml:
+    path: /var/lib/{{ _arr_app.name }}/config.xml
+    xpath: /Config/{{ item.key }}
+    # element text: the port must not reach the module as a number
+    value: "{{ item.value | string }}"
+  loop: "{{ _arr_settings | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  become: true
+  become_user: "{{ arr_user }}"
+  become_method: ansible.builtin.su
+  become_flags: -s /bin/sh
+  vars:
+    ansible_remote_tmp: /tmp
+    _arr_settings:
+      Port: "{{ _arr_app.port }}"
+      BindAddress: "*"
+      ApiKey: "{{ _arr_secrets[_arr_app.name ~ '_api_key'] }}"
+      AuthenticationMethod: Forms
+      AuthenticationRequired: Enabled
+      LaunchBrowser: "False"
+      AnalyticsEnabled: "False"
+  # in check mode a fresh container has no settings file to read
+  when: not (ansible_check_mode and _arr_installed.content is not defined)
+  notify: Restart servarr apps
+  no_log: true # the API key
+
+- name: Systemd unit of {{ _arr_app.name }}
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ _arr_app.name }}.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description={{ _arr_app.name | capitalize }}
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      Type=simple
+      User={{ arr_user }}
+      Group={{ arr_user }}
+      # files in the library stay group-writable (Samba shares the group)
+      UMask=0002
+      ExecStart={{ _arr_bin }} -nobrowser -data=/var/lib/{{ _arr_app.name }}
+      TimeoutStopSec=20
+      KillMode=process
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Restart servarr apps
+
+- name: Enable {{ _arr_app.name }}
+  ansible.builtin.systemd_service:
+    name: "{{ _arr_app.name }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not (ansible_check_mode and _arr_installed.content is not defined)

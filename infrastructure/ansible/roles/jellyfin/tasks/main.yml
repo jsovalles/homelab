@@ -1,0 +1,142 @@
+---
+# Run with only --tags jellyfin the play gathers no facts
+- name: Gather the facts the role needs
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: ansible_facts.distribution_release is not defined
+
+# ---------------------------------------------------------------- firewall before the service
+# The first-run wizard answers anyone until the API has created the admin: until Jellyfin records
+# it as completed, only loopback (this role's API calls) reaches it. Also after a failed run.
+- name: Read whether the first-run wizard is completed
+  ansible.builtin.slurp:
+    src: /etc/jellyfin/system.xml
+  register: _jellyfin_system_xml
+  failed_when: false
+
+- name: Whether the admin exists
+  ansible.builtin.set_fact:
+    _jellyfin_setup_done: "{{ '<IsStartupWizardCompleted>true<' in (_jellyfin_system_xml.content | default('') | b64decode) }}"
+
+- name: Firewall (loopback only until the admin exists, then LAN + VPN)
+  ansible.builtin.include_role:
+    name: host_firewall
+  vars:
+    host_firewall_allowed_cidrs: "{{ jellyfin_allowed_cidrs }}"
+    host_firewall_lan_tcp_ports: "{{ [jellyfin_port | int] if _jellyfin_setup_done else [] }}"
+    host_firewall_lan_udp_ports: "{{ [7359] if _jellyfin_setup_done else [] }}"
+    host_firewall_proxied_tcp_ports: "{{ homelab_proxied_tcp_ports if _jellyfin_setup_done else [] }}"
+
+# activate the rules now, not at the end of the play
+- name: Apply the firewall rules
+  ansible.builtin.meta: flush_handlers
+
+- name: Install dependencies
+  ansible.builtin.apt:
+    name: [ca-certificates, curl]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Jellyfin repository key
+  ansible.builtin.get_url:
+    url: https://repo.jellyfin.org/jellyfin_team.gpg.key
+    dest: /etc/apt/keyrings/jellyfin.asc
+    mode: "0644"
+
+- name: Jellyfin repository
+  ansible.builtin.deb822_repository:
+    name: jellyfin
+    types: [deb]
+    uris: [https://repo.jellyfin.org/debian]
+    suites: ["{{ ansible_facts.distribution_release }}"]
+    components: [main]
+    architectures: [amd64]
+    signed_by: /etc/apt/keyrings/jellyfin.asc
+  register: _jellyfin_repo
+
+# jellyfin-ffmpeg bundles the Intel media driver (iHD) and vainfo: nothing from non-free
+# In check mode a new repository is not really added: the package cannot be resolved yet
+- name: Install Jellyfin
+  ansible.builtin.apt:
+    name: jellyfin
+    update_cache: "{{ _jellyfin_repo is changed }}"
+  register: _jellyfin_packages
+  when: not (ansible_check_mode and _jellyfin_repo is changed)
+
+# Installed for real, or only pretended/skipped in check mode: later tasks need the real thing
+- name: Whether Jellyfin is really installed
+  ansible.builtin.set_fact:
+    _jellyfin_absent: "{{ ansible_check_mode and (_jellyfin_packages is skipped or _jellyfin_packages is changed) }}"
+
+
+# ---------------------------------------------------------------- access to media and the iGPU
+- name: Media group (owns the bind-mounted dataset)
+  ansible.builtin.group:
+    name: "{{ jellyfin_media_group }}"
+    gid: "{{ jellyfin_media_gid }}"
+
+# render: owner of the passed-through render node (role lxc_mounts)
+- name: Jellyfin reads media and uses the render node
+  ansible.builtin.user:
+    name: jellyfin
+    groups: ["{{ jellyfin_media_group }}", render]
+    append: true
+  when: not _jellyfin_absent | bool
+  notify: Restart jellyfin
+
+- name: Ensure the media root is a mount point (the bind-mounted dataset)
+  ansible.builtin.command: mountpoint -q {{ jellyfin_media_root }}
+  register: _jellyfin_mount
+  changed_when: false
+  check_mode: false
+  failed_when: _jellyfin_mount.rc != 0 and not ansible_check_mode
+
+- name: Ensure the render node is present
+  ansible.builtin.stat:
+    path: "{{ jellyfin_render_device }}"
+  register: _jellyfin_render
+
+- name: Check the render node
+  ansible.builtin.assert:
+    that: _jellyfin_render.stat.ischr | default(false)
+    fail_msg: "{{ jellyfin_render_device }} is missing – `devices` in terraform.tfvars (role lxc_mounts)"
+    quiet: true
+  when: not ansible_check_mode
+
+# The container sees the media read-only: library folders are created on the node (same owner
+# and mode as role arr creates them)
+- name: Library folders
+  ansible.builtin.include_tasks: folders.yml
+
+- name: Enable service
+  ansible.builtin.systemd_service:
+    name: jellyfin
+    enabled: true
+    state: started
+  when: not _jellyfin_absent | bool
+
+- name: Flush handlers before configuring
+  ansible.builtin.meta: flush_handlers
+
+- name: Configure through the API
+  ansible.builtin.include_tasks: api.yml
+  when: not _jellyfin_absent | bool
+
+# ---------------------------------------------------------------- firewall
+# 8096 web/API for LAN and VPN clients (TV apps connect directly), Traefik; 7359/udp discovery.
+# Same rules as above once the wizard is done: this only opens them at the end of a first run.
+- name: Firewall (LAN + VPN)
+  ansible.builtin.include_role:
+    name: host_firewall
+  vars:
+    host_firewall_allowed_cidrs: "{{ jellyfin_allowed_cidrs }}"
+    host_firewall_lan_tcp_ports: ["{{ jellyfin_port | int }}"]
+    host_firewall_lan_udp_ports: [7359]
+  # only once the admin exists (check mode on a fresh container configures nothing)
+  when: not _jellyfin_absent | bool

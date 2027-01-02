@@ -1,0 +1,12 @@
+---
+# Only the `make test` arr container is in this group (envs/test.tfvars). It never writes to SOPS
+# and never sees the production secrets: fixed throwaway ones keep the second (idempotency) run
+# stable.
+ansible_group_priority: 10
+arr_store_secrets: false
+arr_secrets: # gitleaks:allow
+  admin_password: test-arr-throwaway-password # gitleaks:allow
+  qbittorrent_password: test-qbt-throwaway-password # gitleaks:allow
+  sonarr_api_key: 0123456789abcdef0123456789abcd01 # gitleaks:allow
+  radarr_api_key: 0123456789abcdef0123456789abcd02 # gitleaks:allow
+  prowlarr_api_key: 0123456789abcdef0123456789abcd03 # gitleaks:allow

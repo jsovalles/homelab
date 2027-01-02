@@ -107,6 +107,36 @@ lxcs = {
       { dataset = "misc/scratch", path = "/srv/samba/scratch", uid = 1000, gid = 1000 },
     ]
   }
+  # Jellyfin on the NAS: reads misc/media (read-only), transcodes on the iGPU (Quick Sync)
+  jellyfin = {
+    ansible     = { groups = ["lxc_apps"], vars = { lxc_app = "jellyfin" } }
+    node        = "pve-02"
+    vmid        = 107
+    template    = "debian-13"
+    cores       = 2
+    memory      = 2048
+    swap        = 512
+    disk_size   = 16 # metadata, images and the transcode cache
+    tags        = ["media"]
+    description = "Jellyfin – library on misc/media (read-only), iGPU transcoding"
+    mounts      = [{ dataset = "misc/media", path = "/srv/media", uid = 1000, gid = 1000, read_only = true }]
+    devices     = [{ path = "/dev/dri/renderD128", group = "render" }]
+  }
+  # Sonarr, Radarr, Prowlarr and qBittorrent: downloads and library share misc/media, so imports
+  # are hardlinks / atomic moves
+  arr = {
+    ansible     = { groups = ["lxc_apps"], vars = { lxc_app = "arr" } }
+    node        = "pve-02"
+    vmid        = 108
+    template    = "debian-13"
+    cores       = 2
+    memory      = 2048
+    swap        = 512
+    disk_size   = 8
+    tags        = ["media"]
+    description = "Sonarr, Radarr, Prowlarr, qBittorrent – misc/media (library + downloads)"
+    mounts      = [{ dataset = "misc/media", path = "/srv/media", uid = 1000, gid = 1000 }]
+  }
   gotify = {
     ansible   = { groups = ["lxc_apps"], vars = { lxc_app = "gotify" } }
     node      = "pve-01"

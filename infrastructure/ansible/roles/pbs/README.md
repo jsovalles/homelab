@@ -31,5 +31,6 @@ container's password (`make tf-output ARGS='-json guest_passwords'`). The test c
 | `pbs_register_storage` | bool | Register PBS as storage in the Proxmox cluster |
 | `pbs_storage_id` | str | Storage ID in Proxmox VE |
 | `pbs_sops_file` | path | SOPS file for the secrets |
+| `pbs_remove_subscription_nag` | bool | Hide the subscription dialog (apt hook re-applies) |
 
 Defaults: `defaults/main.yml`.

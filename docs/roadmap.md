@@ -31,6 +31,10 @@ Kubernetes-style scaling, along the lines of
 - [ ] Off-host backups: PBS on the NAS (pve-02, `docs/nas.md`) – encrypted, 7/4/6 retention;
       switch `backup_job.storage` to `pbs` after the rollout. Real redundancy once `main` is the
       WD Red mirror (`zpool attach` when the second disk arrives)
+- [x] Media stack on the NAS (`docs/nas.md`): Jellyfin (Quick Sync) + Sonarr/Radarr/Prowlarr/
+      qBittorrent on `misc/media`
+- [ ] Media stack follow-ups: downloads through a VPN (qBittorrent bound to a WireGuard
+      interface in the `arr` container, kill switch in its firewall), Bazarr and Jellyseerr
 - [ ] 3-2-1 for the NAS data:
       - `cold`: nightly job imports the pool, `zfs send` of `main`'s important datasets, exports
         it and spins the disk down. Exported is **not** offline: root on the NAS (or malware with

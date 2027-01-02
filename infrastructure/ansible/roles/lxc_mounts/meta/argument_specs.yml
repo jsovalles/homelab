@@ -7,4 +7,8 @@ argument_specs:
         type: list
         elements: dict
         description: "Bind mounts: dataset, path (inside the container), uid, gid, optional read_only, properties, encryption_root"
+      lxc_mounts_devices:
+        type: list
+        elements: dict
+        description: "Host devices passed through: path, group (owner inside the container, e.g. render)"
       lxc_mounts_id_offset: {type: int, description: "Host id of container uid/gid 0 (unprivileged)"}

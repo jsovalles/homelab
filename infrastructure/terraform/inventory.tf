@@ -14,7 +14,7 @@ locals {
     } },
     { for k, v in var.lxcs : k => {
       groups = v.ansible.groups
-      vars   = merge({ proxmox_node = v.node, proxmox_vmid = v.vmid, lxc_mounts = v.mounts }, v.ansible.vars)
+      vars   = merge({ proxmox_node = v.node, proxmox_vmid = v.vmid, lxc_mounts = v.mounts, lxc_devices = v.devices }, v.ansible.vars)
     } },
   )
 

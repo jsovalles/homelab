@@ -1,0 +1,34 @@
+---
+# The media dataset as the container sees it (terraform.tfvars `mounts`)
+- name: Find the media bind mount
+  ansible.builtin.set_fact:
+    _jellyfin_media_mount: "{{ lxc_mounts | default([]) | selectattr('path', 'equalto', jellyfin_media_root) | first | default({}) }}"
+
+- name: Ensure the media root is a bind mount
+  ansible.builtin.assert:
+    that: _jellyfin_media_mount.dataset is defined
+    fail_msg: "{{ jellyfin_media_root }} is not in `mounts` of {{ inventory_hostname }} (terraform.tfvars)"
+    quiet: true
+
+- name: Read the media dataset mountpoint on the node
+  ansible.builtin.command: zfs get -H -o value mountpoint {{ _jellyfin_media_mount.dataset }}
+  register: _jellyfin_media_host
+  changed_when: false
+  check_mode: false
+  # in check mode a new dataset does not exist yet
+  failed_when: _jellyfin_media_host.rc != 0 and not ansible_check_mode
+  delegate_to: "{{ proxmox_node }}"
+
+# Missing folders only, parents first, created as the container's media uid/gid on the node:
+# never as host root, which would follow a symlink the apps in `arr` (same dataset) can plant, e.g.
+# library -> /etc. The mapped ids cannot write system paths; role arr manages modes.
+- name: Library folders on the node
+  ansible.builtin.command:
+    argv: >-
+      {{ ['setpriv', '--reuid=' ~ (jellyfin_id_offset + _jellyfin_media_mount.uid),
+          '--regid=' ~ (jellyfin_id_offset + _jellyfin_media_mount.gid), '--clear-groups', '--',
+          'sh', '-c', _jellyfin_mkdir_script, 'sh', _jellyfin_media_host.stdout] + _jellyfin_library_dirs }}
+  register: _jellyfin_folders_made
+  changed_when: _jellyfin_folders_made.stdout | length > 0
+  when: not ansible_check_mode and _jellyfin_media_host.rc == 0 and _jellyfin_media_host.stdout.startswith('/')
+  delegate_to: "{{ proxmox_node }}"

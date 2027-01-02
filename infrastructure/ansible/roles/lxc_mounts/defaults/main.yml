@@ -6,3 +6,5 @@
 lxc_mounts_list: "{{ lxc_mounts | default([]) }}"
 # Unprivileged containers: container uid/gid N is host uid/gid lxc_mounts_id_offset + N
 lxc_mounts_id_offset: 100000
+# Devices passed through: [{path, group}] (terraform.tfvars `devices`); group = owner inside the container
+lxc_mounts_devices: "{{ lxc_devices | default([]) }}"

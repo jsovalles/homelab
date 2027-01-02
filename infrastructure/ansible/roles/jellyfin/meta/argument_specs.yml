@@ -1,0 +1,47 @@
+---
+argument_specs:
+  main:
+    short_description: "Installs Jellyfin in an LXC with Intel Quick Sync transcoding and configures it through its API."
+    options:
+      jellyfin_port:
+        type: int
+        description: "Web/API port (catalog entry `jellyfin`)"
+      jellyfin_media_group:
+        type: str
+        description: "Group owning the media (jellyfin joins it)"
+      jellyfin_media_gid:
+        type: int
+        description: "Its gid (the `mounts` gid, same as Samba's user)"
+      jellyfin_media_root:
+        type: path
+        description: "Bind-mounted media dataset (read-only)"
+      jellyfin_libraries:
+        type: list
+        elements: dict
+        description: "Libraries created when missing: name, type (collection type), dir (below the media root)"
+      jellyfin_admin_user:
+        type: str
+        description: "Admin account created by the first-run wizard (password: SOPS `jellyfin_admin_password`)"
+      jellyfin_hwaccel:
+        type: str
+        description: "Hardware acceleration (qsv, vaapi, none)"
+      jellyfin_render_device:
+        type: path
+        description: "Render node passed through (terraform.tfvars `devices`)"
+      jellyfin_hw_decoding_codecs:
+        type: list
+        elements: str
+        description: "Codecs decoded on the GPU"
+      jellyfin_allowed_cidrs:
+        type: list
+        elements: str
+        description: "Client networks allowed (LAN + VPN)"
+      jellyfin_store_secrets:
+        type: bool
+        description: "Write a generated admin password to SOPS (production)"
+      jellyfin_sops_file:
+        type: path
+        description: "SOPS file for the password"
+      jellyfin_id_offset:
+        type: int
+        description: "Host id of container uid/gid 0 (unprivileged)"

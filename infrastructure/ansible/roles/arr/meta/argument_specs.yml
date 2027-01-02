@@ -1,0 +1,61 @@
+---
+argument_specs:
+  main:
+    short_description: "Installs Sonarr, Radarr, Prowlarr and qBittorrent in an LXC and connects them through their APIs."
+    options:
+      arr_user:
+        type: str
+        description: "Account the apps run as (owns downloads and library)"
+      arr_uid:
+        type: int
+        description: "Its uid (the `mounts` uid, same as Samba's user)"
+      arr_gid:
+        type: int
+        description: "Its gid (the `mounts` gid)"
+      arr_media_root:
+        type: path
+        description: "Bind-mounted media dataset (downloads + library)"
+      arr_media_dirs:
+        type: list
+        elements: str
+        description: "Folders created below the media root"
+      arr_sonarr_version:
+        type: str
+        description: "Sonarr release tag (Renovate bumps it with the SHA-256)"
+      arr_sonarr_sha256:
+        type: str
+        description: "SHA-256 of its linux x64 release asset"
+      arr_radarr_version:
+        type: str
+        description: "Radarr release tag (Renovate bumps it with the SHA-256)"
+      arr_radarr_sha256:
+        type: str
+        description: "SHA-256 of its linux x64 release asset"
+      arr_prowlarr_version:
+        type: str
+        description: "Prowlarr release tag (Renovate bumps it with the SHA-256)"
+      arr_prowlarr_sha256:
+        type: str
+        description: "SHA-256 of its linux x64 release asset"
+      arr_apps:
+        type: list
+        elements: dict
+        description: "Servarr apps: name, port, repo, version, sha256, asset (name pattern, %s = version)"
+      arr_admin_user:
+        type: str
+        description: "Login of the apps and of qBittorrent (passwords: SOPS `arr_secrets`)"
+      arr_qbittorrent_port:
+        type: int
+        description: "QBittorrent Web UI port (catalog entry `qbittorrent`)"
+      arr_qbittorrent_peer_port:
+        type: int
+        description: "QBittorrent peer port (TCP/UDP, open to everyone)"
+      arr_categories:
+        type: dict
+        description: "App -> qBittorrent category and library folder (library/<category>)"
+      arr_store_secrets:
+        type: bool
+        description: "Write generated secrets to SOPS (production)"
+      arr_sops_file:
+        type: path
+        description: "SOPS file for the secrets"

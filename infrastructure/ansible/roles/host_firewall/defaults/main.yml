@@ -8,3 +8,5 @@ host_firewall_lan_udp_ports: [53]
 # Ports reachable from anywhere (router port forwards)
 host_firewall_public_tcp_ports: []
 host_firewall_public_udp_ports: []
+# Ports only Traefik's VM may reach: the service catalog's ports for this host (services.yml)
+host_firewall_proxied_tcp_ports: "{{ homelab_proxied_tcp_ports | default([]) }}"

@@ -3,3 +3,9 @@
 - name: Update the package lists
   ansible.builtin.apt:
     update_cache: true
+
+# the web UI keeps serving the unpatched file until it restarts
+- name: Restart proxmox-backup-proxy
+  ansible.builtin.systemd_service:
+    name: proxmox-backup-proxy
+    state: restarted

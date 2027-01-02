@@ -7,7 +7,7 @@
 # SCOPE (default: auto)
 #   auto     pick from the files changed in git (docs-only → nothing to test)
 #   all      everything (big changes, before a PR)
-#   docker | haos | lxc | gotify | pbs | samba | hermes | host   only that part
+#   docker | haos | lxc | gotify | pbs | samba | jellyfin | arr | hermes | host   only that part
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -40,14 +40,16 @@ scope_from_files() {
       infrastructure/ansible/playbooks/04-*|infrastructure/ansible/playbooks/9[0-9]-*|\
       infrastructure/ansible/roles/docker/*|infrastructure/ansible/roles/traefik/*|\
       infrastructure/ansible/roles/homelab_stack/*)                          s[docker]=1 ;;
-      infrastructure/ansible/roles/host_firewall/*)                          s[docker]=1; s[samba]=1 ;;
-      # routes (Docker VM) and the Hermes firewall both come from the catalog
-      infrastructure/ansible/inventory/group_vars/all/services.yml)        s[docker]=1; s[hermes]=1 ;;
+      infrastructure/ansible/roles/host_firewall/*)                          s[docker]=1; s[samba]=1; s[jellyfin]=1; s[arr]=1 ;;
+      # routes (Docker VM) and the Hermes/media firewalls come from the catalog
+      infrastructure/ansible/inventory/group_vars/all/services.yml)        s[docker]=1; s[hermes]=1; s[jellyfin]=1; s[arr]=1 ;;
       infrastructure/ansible/roles/ssh_access/*|infrastructure/ansible/roles/console_access/*) s[docker]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/base/*)                                   s[docker]=1; s[lxc]=1; s[hermes]=1 ;;
       infrastructure/ansible/roles/gotify/*)                                 s[gotify]=1 ;;
       infrastructure/ansible/roles/pbs/*)                                    s[pbs]=1 ;;
       infrastructure/ansible/roles/samba/*|infrastructure/ansible/inventory/group_vars/samba_test.yml) s[samba]=1 ;;
+      infrastructure/ansible/roles/jellyfin/*|infrastructure/ansible/inventory/group_vars/jellyfin_test.yml) s[jellyfin]=1 ;;
+      infrastructure/ansible/roles/arr/*|infrastructure/ansible/inventory/group_vars/arr_test.yml) s[arr]=1 ;;
       infrastructure/ansible/roles/nas_storage/*)                            s[host]=1 ;;
       infrastructure/ansible/roles/hermes/*|infrastructure/ansible/playbooks/05-*|\
       infrastructure/ansible/inventory/group_vars/hermes_hosts/*|\
@@ -66,8 +68,8 @@ scope_from_files() {
       *)                                                                     echo all; return ;;
     esac
   done <<<"$files"
-  # lxc covers the gotify, pbs and samba containers
-  if [[ -n "${s[lxc]:-}" ]]; then unset 's[gotify]' 's[pbs]' 's[samba]'; fi
+  # lxc covers the gotify, pbs, samba, jellyfin and arr containers
+  if [[ -n "${s[lxc]:-}" ]]; then unset 's[gotify]' 's[pbs]' 's[samba]' 's[jellyfin]' 's[arr]'; fi
   [[ ${#s[@]} -eq 0 ]] && { echo none; return; }
   echo "${!s[@]}"
 }
@@ -95,6 +97,8 @@ for part in $SCOPE; do
     gotify)  targets+=('-target=module.lxc["test-gotify"]');     playbooks+=("03-lxc-apps.yml|test-gotify") ;;
     pbs)     targets+=('-target=module.lxc["test-pbs"]');        playbooks+=("03-lxc-apps.yml|test-pbs") ;;
     samba)   targets+=('-target=module.lxc["test-samba"]');      playbooks+=("03-lxc-apps.yml|test-samba") ;;
+    jellyfin) targets+=('-target=module.lxc["test-jellyfin"]');  playbooks+=("03-lxc-apps.yml|test-jellyfin") ;;
+    arr)     targets+=('-target=module.lxc["test-arr"]');        playbooks+=("03-lxc-apps.yml|test-arr") ;;
     hermes)  targets+=('-target=module.cloud_vm["test-hermes"]'); playbooks+=("05-hermes.yml") ;;
     host)    playbooks+=("01-pve-host.yml") ;;
     *) echo "unknown SCOPE part: $part" >&2; exit 2 ;;

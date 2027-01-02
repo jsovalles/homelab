@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: arr
+  author: homelab
+  description: "Sonarr, Radarr, Prowlarr and qBittorrent in one LXC on a shared media dataset (hardlinks), secrets from SOPS, connected by API."
+  license: MIT
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions: [all]
+dependencies: []

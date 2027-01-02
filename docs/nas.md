@@ -62,7 +62,8 @@ matters (PBS for guests, `cold` + off-site for shares – see the roadmap).
 
 Each service gets its own dataset under `main`, bind-mounted into its LXC by Ansible
 (`terraform.tfvars` → `mounts`, role `lxc_mounts`): OpenTofu creates the container, but only
-`root@pam` may add bind mounts. `make test` uses `main/test-*` datasets and removes them afterwards.
+`root@pam` may add bind mounts (and pass devices through, `devices`). `make test` uses flat
+`<pool>/test-*` datasets and removes them afterwards.
 
 | Dataset | Container | Path inside |
 |---|---|---|
@@ -70,6 +71,8 @@ Each service gets its own dataset under `main`, bind-mounted into its LXC by Ans
 | `main/secure/private` | `samba` (106, `.62`) | `/srv/samba/private` – encrypted |
 | `main/secure/family` | `samba` | `/srv/samba/family` – encrypted |
 | `misc/media` | `samba` | `/srv/samba/media` |
+| `misc/media` | `jellyfin` (107, `.63`) | `/srv/media` – read-only |
+| `misc/media` | `arr` (108, `.64`) | `/srv/media` |
 | `misc/scratch` | `samba` | `/srv/samba/scratch` |
 
 ## Encryption – `main/secure`
@@ -98,7 +101,7 @@ One account (`jsovalles`), four shares:
 |---|---|---|
 | `private` | `main/secure/private` | encrypted, snapshots |
 | `family` | `main/secure/family` | encrypted, snapshots (more accounts later) |
-| `media` | `misc/media` | Jellyfin reads it later (read-only bind mount) |
+| `media` | `misc/media` | library + downloads of the media stack (below) |
 | `scratch` | `misc/scratch` | temporary |
 
 Reachable from the LAN and the WireGuard VPN only; SMB3, signing required, no guest access.
@@ -119,6 +122,53 @@ Connect with `\\samba\<share>` (Windows resolves the name through LLMNR and list
 3. `make lxc-apps` – datasets + bind mounts, Samba, firewall; the password goes into SOPS:
    commit `secrets.sops.yaml`.
 4. Save `nas_secure_key` offline (above).
+
+## Media – Jellyfin and the *arr apps
+
+Two containers share `misc/media` (one dataset, so imports from downloads into the library are
+hardlinks or atomic moves, never copies):
+
+```
+misc/media/
+├── downloads/{incomplete,complete/<category>}   qBittorrent
+└── library/{movies,tv}                          Radarr / Sonarr import here, Jellyfin reads
+```
+
+| Container | Apps | Access |
+|---|---|---|
+| `jellyfin` (107) | Jellyfin, Quick Sync on the iGPU (`/dev/dri/renderD128` passed through) | read-only |
+| `arr` (108) | Sonarr, Radarr, Prowlarr, qBittorrent | read-write |
+
+One owner for everything: uid/gid 1000 (Samba's `jsovalles`, the `media` user in `arr`, the
+group `jellyfin` joins), host id 101000 in the unprivileged containers. The apps write with
+umask 002, Samba with its masks (0640/0750): Samba still opens what the apps wrote and Jellyfin
+reads both through the group. Roles: `jellyfin`, `arr` (details in their READMEs).
+
+Web UIs through Traefik only (`https://<app>.<domain>`, LAN/VPN like every route); Jellyfin
+also answers on port 8096 in the LAN and VPN for TV apps. Logins: `admin`, passwords in SOPS
+(`jellyfin_admin_password`, `arr_secrets.admin_password` for Sonarr/Radarr/Prowlarr,
+`arr_secrets.qbittorrent_password`), generated on the first run. Downloads do **not** go through
+a VPN (roadmap). Indexers are added in Prowlarr's UI; it pushes them to Sonarr and Radarr.
+
+Updates: qBittorrent comes from Debian (unattended security/point updates, `auto_updates`).
+Jellyfin's repository is third-party, so like Docker's it never upgrades unannounced: update it
+with `pct exec 107 -- sh -c 'apt update && apt full-upgrade'` on pve-02 after reading the release
+notes. Sonarr, Radarr and Prowlarr are pinned to a version and the SHA-256 of their release
+build in `roles/arr/defaults/main.yml`; their built-in updater is off. Renovate opens a PR per
+new release (version + hash); after the merge, `make lxc-apps` installs it.
+
+Backups: the nightly job keeps both containers (settings, Jellyfin metadata); the media and
+downloads are **not** backed up (`misc` is a single disk, no snapshots).
+
+### Rollout
+
+1. `make tf-plan` (review: adds `jellyfin` and `arr`), then `make tf-apply`.
+2. `make lxc-apps` (or `make lxc-apps ARGS='--tags jellyfin,arr'`) – bind mounts, render node,
+   apps, logins; the secrets go into SOPS: commit `secrets.sops.yaml`.
+3. `make docker-host` – Traefik routes for the new services.
+4. Check: `pct exec 107 -- /usr/lib/jellyfin-ffmpeg/vainfo --display drm --device /dev/dri/renderD128`
+   on pve-02 lists the iHD driver's profiles; play something in Jellyfin that needs transcoding
+   (Dashboard → Activity shows `(HW)`).
 
 ## Proxmox Backup Server – rollout
 

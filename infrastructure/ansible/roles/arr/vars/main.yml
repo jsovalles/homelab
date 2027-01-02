@@ -1,0 +1,45 @@
+---
+_arr_secret_names: "{{ ['admin_password', 'qbittorrent_password'] + arr_apps | map(attribute='name') | map('regex_replace', '$', '_api_key') | list }}"
+# API version per Servarr app
+_arr_api_version: {sonarr: v3, radarr: v3, prowlarr: v1}
+_arr_qbittorrent_profile: /var/lib/qbittorrent
+_arr_qbittorrent_conf: /var/lib/qbittorrent/qBittorrent/config/qBittorrent.conf
+_arr_qbittorrent_url: "http://127.0.0.1:{{ arr_qbittorrent_port }}"
+# Web UI preferences the role owns (qBittorrent API names); the rest stays as set in the UI
+_arr_qbittorrent_prefs:
+  web_ui_username: "{{ arr_admin_user }}"
+  web_ui_port: "{{ arr_qbittorrent_port | int }}"
+  # reached through Traefik under another host name; the firewall limits who connects
+  web_ui_host_header_validation_enabled: false
+  # behind Traefik: the real client comes from X-Forwarded-For (failed-login bans hit the client,
+  # not the proxy everyone shares), trusted from Traefik's address only
+  web_ui_reverse_proxy_enabled: true
+  web_ui_reverse_proxies_list: "{{ homelab_proxy_cidrs | map('regex_replace', '/32$', '') | join(';') }}"
+  bypass_local_auth: false
+  listen_port: "{{ arr_qbittorrent_peer_port | int }}"
+  upnp: false
+  save_path: "{{ arr_media_root }}/downloads/complete"
+  temp_path_enabled: true
+  temp_path: "{{ arr_media_root }}/downloads/incomplete"
+  # category downloads go to downloads/complete/<category>
+  auto_tmm_enabled: true
+  torrent_changed_tmm_enabled: true
+  save_path_changed_tmm_enabled: true
+  category_changed_tmm_enabled: true
+# Per media app (loop_var _arr_app in media_app.yml)
+_arr_api: "http://127.0.0.1:{{ _arr_app.port }}/api/{{ _arr_api_version[_arr_app.name] }}"
+_arr_headers: {X-Api-Key: "{{ _arr_secrets[_arr_app.name ~ '_api_key'] }}"}
+_arr_root: "{{ arr_media_root }}/library/{{ arr_categories[_arr_app.name] }}"
+# Prowlarr and the media apps it syncs to
+_arr_prowlarr: "{{ arr_apps | selectattr('name', 'equalto', 'prowlarr') | first }}"
+_arr_prowlarr_api: "http://127.0.0.1:{{ _arr_prowlarr.port }}/api/v1"
+_arr_prowlarr_headers: {X-Api-Key: "{{ _arr_secrets.prowlarr_api_key }}"}
+_arr_prowlarr_missing: >-
+  {{ arr_apps | selectattr('name', 'in', arr_categories) | rejectattr('name', 'in',
+     _arr_prowlarr_apps.json | map(attribute='name') | map('lower') | list) | list }}
+# Install root of a Servarr app, the packager layout the apps recognise: bin/ (the release's
+# <App>/ folder, with .version), package_info
+_arr_dir: "/opt/{{ _arr_app.name }}"
+_arr_bin: "/opt/{{ _arr_app.name }}/bin/{{ _arr_app.name | capitalize }}"
+# Root-only download staging (pinned archives are verified, then unpacked from here)
+_arr_staging: /var/cache/homelab-arr

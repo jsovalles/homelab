@@ -15,3 +15,4 @@ argument_specs:
       pbs_register_storage: {type: bool, description: "Register PBS as storage in the Proxmox cluster"}
       pbs_storage_id: {type: str, description: "Storage ID in Proxmox VE"}
       pbs_sops_file: {type: path, description: "SOPS file for the secrets"}
+      pbs_remove_subscription_nag: {type: bool, description: "Hide the subscription dialog (apt hook re-applies)"}
